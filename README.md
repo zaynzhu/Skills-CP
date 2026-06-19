@@ -2,12 +2,13 @@
 
 Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Codex skills。
 
-第一阶段先做纯前端 mock 版，不读取真实文件系统，不接 tokenizer，不接 SQLite。
+当前阶段已经加入只读本地扫描 API：优先扫描本机 skills 目录，后端不可用或未扫描到结果时回退 mock 数据。
 
 ## 当前功能
 
-- 左侧展示 5 个 mock skill，默认按 token 估算降序排列
+- 左侧展示本地扫描到的 skills，后端不可用时展示 5 个 mock skill
 - 展示 skill 名称、类型、token 估算、最近修改时间、启用状态和文件数
+- 只读扫描 `~/.claude/skills`、`~/.codex/skills`、项目 `.claude/skills`、项目 `.codex/skills`
 - 右侧用 Monaco Editor 编辑当前选中 skill 的 `SKILL.md`
 - 点击保存后更新前端状态并显示保存成功
 - 顶部输入用户消息后可试触发 skill
@@ -18,7 +19,19 @@ Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Code
 
 ```bash
 npm install
-npm run dev -- --host 127.0.0.1 --port 19992
+npm run dev
+```
+
+默认端口：
+
+- 前端：http://127.0.0.1:19992
+- 后端：http://127.0.0.1:19993
+
+健康检查：
+
+```bash
+curl http://127.0.0.1:19993/api/health
+curl http://127.0.0.1:19993/api/skills
 ```
 
 ## 验证
@@ -30,7 +43,7 @@ npm run build
 
 ## 后续规划
 
-- 扫描 `~/.claude/skills` 和项目 `.claude/skills`
+- 支持自定义扫描目录
 - 接入 tokenizer 估算真实 token 成本
 - 真实读写 `SKILL.md` 并保存前自动备份
 - 解析 Claude Code / Codex 会话日志

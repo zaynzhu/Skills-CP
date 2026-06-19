@@ -10,6 +10,8 @@ export interface Skill {
   updatedAt: string
   enabled: boolean
   content: string
+  sourcePath?: string
+  sourceType?: SkillSourceType
 }
 
 export interface TriggerMatch {
@@ -17,3 +19,5 @@ export interface TriggerMatch {
   score: number
   matchedKeywords: string[]
 }
+
+export type SkillSourceType = 'mock' | 'claude-global' | 'claude-project' | 'codex-global' | 'codex-project' | 'custom'

@@ -56,4 +56,24 @@ describe('findTriggeredSkills', () => {
 
     expect(matches).toEqual([])
   })
+
+  it('连续中文输入也能按短语片段命中', () => {
+    const matches = findTriggeredSkills('帮我生成一张图片', [
+      {
+        id: 'imagegen',
+        name: 'imagegen',
+        type: 'model',
+        description: '生成或编辑图片',
+        tokenCount: 3200,
+        fileCount: 1,
+        updatedAt: '2026-06-19 10:20',
+        enabled: true,
+        content: '用于生成图片、编辑图片和制作视觉素材'
+      }
+    ])
+
+    expect(matches.map((match) => match.skill.id)).toEqual(['imagegen'])
+    expect(matches[0].matchedKeywords).toContain('生成')
+    expect(matches[0].matchedKeywords).toContain('图片')
+  })
 })

@@ -5,6 +5,7 @@ import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
 import { mockSkills } from './data/mockSkills'
+import { loadSkillsFromApi } from './services/skillsApi'
 import type { Skill, SkillType, TriggerMatch } from './types/skill'
 import { findTriggeredSkills } from './utils/triggerMatcher'
 
@@ -17,6 +18,8 @@ const draftContent = ref('')
 const triggerMessage = ref('')
 const triggerMatches = ref<TriggerMatch[]>([])
 const saveNotice = ref('')
+const dataSourceMessage = ref('正在扫描本地 skills')
+const dataSourceMode = ref<'loading' | 'local' | 'mock'>('loading')
 const editorElement = ref<HTMLElement | null>(null)
 const editorInstance = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(null)
 let saveNoticeTimer = 0
@@ -47,6 +50,14 @@ function getTypeLabel(type: SkillType): string {
 
 function formatTokenCount(tokenCount: number): string {
   return tokenCount.toLocaleString('en-US')
+}
+
+function getSourceLabel(skill: Skill): string {
+  if (!skill.sourceType) {
+    return 'mock'
+  }
+
+  return skill.sourceType
 }
 
 function selectSkill(skillId: string) {
@@ -141,6 +152,27 @@ function createEditor() {
   })
 }
 
+async function loadSkillData() {
+  try {
+    const loadedSkills = await loadSkillsFromApi()
+
+    if (loadedSkills.length === 0) {
+      dataSourceMode.value = 'mock'
+      dataSourceMessage.value = '未扫描到本地 skill，当前显示 mock 数据'
+      return
+    }
+
+    skills.value = loadedSkills
+    selectedSkillId.value = sortedSkills.value[0]?.id ?? ''
+    triggerMatches.value = []
+    dataSourceMode.value = 'local'
+    dataSourceMessage.value = `已扫描到 ${loadedSkills.length} 个本地 skill`
+  } catch {
+    dataSourceMode.value = 'mock'
+    dataSourceMessage.value = '后端未连接，当前显示 mock 数据'
+  }
+}
+
 watch(selectedSkill, async (skill) => {
   if (!skill) {
     return
@@ -157,6 +189,7 @@ watch(selectedSkill, async (skill) => {
 
 onMounted(() => {
   createEditor()
+  void loadSkillData()
 })
 
 onBeforeUnmount(() => {
@@ -197,7 +230,10 @@ onBeforeUnmount(() => {
             <p class="eyebrow">按 token 成本降序</p>
             <h2>Skills</h2>
           </div>
-          <span class="count-badge">{{ sortedSkills.length }}</span>
+          <div class="list-summary">
+            <span class="data-source" :class="dataSourceMode">{{ dataSourceMessage }}</span>
+            <span class="count-badge">{{ sortedSkills.length }}</span>
+          </div>
         </div>
 
         <button
@@ -228,6 +264,10 @@ onBeforeUnmount(() => {
           <span class="skill-meta-row muted-row">
             <span>{{ skill.fileCount }} 个文件</span>
             <span>{{ skill.updatedAt }}</span>
+          </span>
+
+          <span v-if="skill.sourcePath" class="skill-source">
+            {{ getSourceLabel(skill) }} · {{ skill.sourcePath }}
           </span>
 
           <span class="skill-footer">
@@ -271,6 +311,7 @@ onBeforeUnmount(() => {
           <span>{{ formatTokenCount(selectedSkill.tokenCount) }} tokens</span>
           <span>{{ selectedSkill.fileCount }} 个文件</span>
           <span>{{ selectedSkill.enabled ? '已启用' : '已禁用' }}</span>
+          <span v-if="selectedSkill.sourcePath">{{ getSourceLabel(selectedSkill) }}</span>
         </div>
 
         <div ref="editorElement" class="editor-shell" />

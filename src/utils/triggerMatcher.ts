@@ -1,6 +1,8 @@
 import type { Skill, TriggerMatch } from '../types/skill'
 
 const KEYWORD_SPLIT_PATTERN = /[\s，。！？、；：,.!?;:()[\]（）【】《》"'“”‘’]+/u
+const CJK_PATTERN = /[\u4e00-\u9fff]/u
+const CJK_PHRASE_LENGTHS = [2, 3]
 
 export function extractKeywords(message: string): string[] {
   const normalizedMessage = message.trim().toLowerCase()
@@ -15,8 +17,25 @@ export function extractKeywords(message: string): string[] {
         .split(KEYWORD_SPLIT_PATTERN)
         .map((keyword) => keyword.trim())
         .filter(Boolean)
+        .flatMap((keyword) => [keyword, ...extractCjkPhrases(keyword)])
     )
   )
+}
+
+function extractCjkPhrases(keyword: string): string[] {
+  if (!CJK_PATTERN.test(keyword)) {
+    return []
+  }
+
+  return CJK_PHRASE_LENGTHS.flatMap((phraseLength) => {
+    if (keyword.length <= phraseLength) {
+      return []
+    }
+
+    return Array.from({ length: keyword.length - phraseLength + 1 }, (_, index) => {
+      return keyword.slice(index, index + phraseLength)
+    })
+  })
 }
 
 export function findTriggeredSkills(message: string, skills: readonly Skill[]): TriggerMatch[] {
