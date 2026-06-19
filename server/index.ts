@@ -1,5 +1,6 @@
 import cors from 'cors'
 import express from 'express'
+import { restoreSkillBackup, SkillBackupRestoreError } from './services/skillBackupRestore'
 import { listSkillBackups } from './services/skillBackups'
 import { discoverSkillDirectories, isSkillPathEditable } from './services/skillInventory'
 import { scanSkillDirectories } from './services/skillScanner'
@@ -87,6 +88,55 @@ app.get('/api/skills/backups', async (request, response) => {
     console.error('读取 skill 备份失败', error)
     response.status(500).json({
       message: error instanceof Error ? error.message : '读取 skill 备份失败'
+    })
+  }
+})
+
+app.post('/api/skills/backups/restore', async (request, response) => {
+  try {
+    const { sourcePath, backupFileName } = request.body as {
+      sourcePath?: string
+      backupFileName?: string
+    }
+
+    if (
+      typeof sourcePath !== 'string' ||
+      !sourcePath ||
+      typeof backupFileName !== 'string' ||
+      !backupFileName
+    ) {
+      response.status(400).json({
+        message: '缺少 sourcePath 或 backupFileName'
+      })
+      return
+    }
+
+    const directories = await discoverSkillDirectories(process.cwd())
+
+    if (!isSkillPathEditable(sourcePath, directories)) {
+      response.status(403).json({
+        message: '系统或插件管理的 skill 为只读'
+      })
+      return
+    }
+
+    const result = await restoreSkillBackup({
+      skillPath: sourcePath,
+      backupFileName,
+      allowedRoots: directories.map((directory) => directory.path)
+    })
+
+    response.json(result)
+  } catch (error) {
+    console.error('恢复 skill 备份失败', error)
+
+    if (error instanceof SkillBackupRestoreError) {
+      response.status(error.statusCode).json({ message: error.message })
+      return
+    }
+
+    response.status(500).json({
+      message: error instanceof Error ? error.message : '恢复 skill 备份失败'
     })
   }
 })

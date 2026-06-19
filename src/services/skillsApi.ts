@@ -40,6 +40,36 @@ export async function loadSkillBackupsFromApi(sourcePath: string): Promise<Skill
   return data.backups
 }
 
+export interface RestoreSkillBackupResult {
+  skillFilePath: string
+  backupPath: string
+  updatedAt: string
+  restoredFrom: string
+}
+
+export async function restoreSkillBackupFromApi(
+  sourcePath: string,
+  backupFileName: string
+): Promise<RestoreSkillBackupResult> {
+  const response = await fetch('/api/skills/backups/restore', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      sourcePath,
+      backupFileName
+    })
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { message?: string } | null
+    throw new Error(data?.message ?? `恢复 skill 备份失败：${response.status}`)
+  }
+
+  return await response.json() as RestoreSkillBackupResult
+}
+
 export interface SaveSkillContentResult {
   skillFilePath: string
   backupPath: string

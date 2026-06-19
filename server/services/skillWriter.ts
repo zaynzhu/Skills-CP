@@ -1,6 +1,7 @@
-import { copyFile, stat, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { copyFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { isPathInsideRoots } from '../utils/pathGuard'
+import { resolvePathInsideRoots } from '../utils/pathGuard'
 
 const SKILL_FILE_NAME = 'SKILL.md'
 
@@ -17,22 +18,36 @@ export interface WriteSkillContentResult {
 }
 
 export async function writeSkillContent(input: WriteSkillContentInput): Promise<WriteSkillContentResult> {
-  const normalizedSkillPath = resolve(input.skillPath)
+  const normalizedSkillPath = await resolvePathInsideRoots(input.skillPath, input.allowedRoots)
 
-  if (!isPathInsideRoots(normalizedSkillPath, input.allowedRoots)) {
+  if (!normalizedSkillPath) {
     throw new Error('不允许写入该 skill 路径')
   }
 
   const skillFilePath = join(normalizedSkillPath, SKILL_FILE_NAME)
-  await stat(skillFilePath)
+  const reportedSkillFilePath = join(resolve(input.skillPath), SKILL_FILE_NAME)
+  const skillStats = await stat(skillFilePath)
 
-  const backupPath = `${skillFilePath}.bak-${formatBackupStamp(new Date())}`
+  const backupSuffix = `.bak-${formatBackupStamp(new Date())}`
+  const backupPath = `${skillFilePath}${backupSuffix}`
+  const reportedBackupPath = `${reportedSkillFilePath}${backupSuffix}`
+  const temporaryPath = join(normalizedSkillPath, `.${SKILL_FILE_NAME}.tmp-${randomUUID()}`)
   await copyFile(skillFilePath, backupPath)
-  await writeFile(skillFilePath, input.content, 'utf8')
+
+  try {
+    await writeFile(temporaryPath, input.content, {
+      encoding: 'utf8',
+      mode: skillStats.mode & 0o777
+    })
+    await rename(temporaryPath, skillFilePath)
+  } catch (error) {
+    await rm(temporaryPath, { force: true }).catch(() => undefined)
+    throw error
+  }
 
   return {
-    skillFilePath,
-    backupPath,
+    skillFilePath: reportedSkillFilePath,
+    backupPath: reportedBackupPath,
     updatedAt: formatDate(new Date())
   }
 }

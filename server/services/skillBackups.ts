@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import type { SkillBackup } from '../../src/types/skill'
-import { isPathInsideRoots } from '../utils/pathGuard'
+import { resolvePathInsideRoots } from '../utils/pathGuard'
 
 const SKILL_FILE_NAME = 'SKILL.md'
 const BACKUP_FILE_PREFIX = `${SKILL_FILE_NAME}.bak-`
@@ -16,9 +16,9 @@ interface SkillBackupWithTimestamp extends SkillBackup {
 }
 
 export async function listSkillBackups(input: ListSkillBackupsInput): Promise<SkillBackup[]> {
-  const normalizedSkillPath = resolve(input.skillPath)
+  const normalizedSkillPath = await resolvePathInsideRoots(input.skillPath, input.allowedRoots)
 
-  if (!isPathInsideRoots(normalizedSkillPath, input.allowedRoots)) {
+  if (!normalizedSkillPath) {
     throw new Error('不允许读取该 skill 路径')
   }
 

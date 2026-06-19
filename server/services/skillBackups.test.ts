@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -41,6 +41,20 @@ describe('listSkillBackups', () => {
 
     await expect(listSkillBackups({
       skillPath: outsideDir,
+      allowedRoots: [rootDir]
+    })).rejects.toThrow('不允许读取该 skill 路径')
+  })
+
+  it('拒绝读取指向允许目录外的 skill 符号链接', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-backups-'))
+    const outsideDir = await mkdtemp(join(tmpdir(), 'skills-cp-outside-'))
+    const linkedSkillDir = join(rootDir, 'linked-skill')
+    await writeFile(join(outsideDir, 'SKILL.md'), '外部内容')
+    await writeFile(join(outsideDir, 'SKILL.md.bak-history'), '外部备份')
+    await symlink(outsideDir, linkedSkillDir)
+
+    await expect(listSkillBackups({
+      skillPath: linkedSkillDir,
       allowedRoots: [rootDir]
     })).rejects.toThrow('不允许读取该 skill 路径')
   })

@@ -2,7 +2,7 @@
 
 Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Codex skills。
 
-当前阶段已经接入真实 skill inventory、真实保存和备份历史 API。页面数据来自本机目录与插件配置，读取失败时明确报错，不再回退 mock 数据。
+当前阶段已经接入真实 skill inventory、真实保存、备份历史与恢复 API。页面数据来自本机目录与插件配置，读取失败时明确报错，不再回退 mock 数据。
 
 ## 当前功能
 
@@ -25,6 +25,8 @@ Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Code
 - 支持按“90 天已用 / 90 天未见”筛选 skill
 - 保存可编辑 skill 前自动生成 `SKILL.md.bak-时间戳` 备份
 - 编辑器下方展示当前 skill 的备份历史，按时间从新到旧排列
+- 支持从任一 `SKILL.md.bak-*` 恢复，覆盖前再次备份当前版本
+- 保存和恢复使用同目录临时文件原子替换，并拒绝目录越界与符号链接绕过
 - 备份文件不计入 skill 文件数
 - 顶部保留关键词规则模拟，界面明确标注它不代表真实 Agent 决策
 
@@ -47,6 +49,9 @@ curl http://127.0.0.1:22001/api/health
 curl http://127.0.0.1:22001/api/skills
 curl http://127.0.0.1:22001/api/usage/skills
 curl --get --data-urlencode "sourcePath=/完整路径/skill-name" http://127.0.0.1:22001/api/skills/backups
+curl -X POST http://127.0.0.1:22001/api/skills/backups/restore \
+  -H 'Content-Type: application/json' \
+  -d '{"sourcePath":"/完整路径/skill-name","backupFileName":"SKILL.md.bak-时间戳"}'
 curl -X PATCH http://127.0.0.1:22001/api/plugins/enabled \
   -H 'Content-Type: application/json' \
   -d '{"platform":"codex","pluginId":"插件名@市场名","enabled":false}'
@@ -63,6 +68,5 @@ npm run build
 
 - 将列表接口与 `SKILL.md` 内容接口拆开，降低大型 inventory 的首屏载荷
 - 支持自定义扫描目录
-- 支持从备份恢复 `SKILL.md`
 - 将日志统计持久化到 SQLite，支持时间趋势和更长周期
 - 增加 profile 管理和模板生成器

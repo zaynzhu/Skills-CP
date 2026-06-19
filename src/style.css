@@ -144,6 +144,31 @@ button:disabled {
   border-radius: 7px;
 }
 
+.icon-button {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.icon-button:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: #b8d7ca;
+}
+
+.icon-button:disabled {
+  color: var(--soft);
+  background: transparent;
+  border-color: transparent;
+}
+
 .primary-button {
   color: #ffffff;
   background: var(--accent);
@@ -790,13 +815,16 @@ button:disabled {
   border-top: 1px solid var(--line);
 }
 
+.backup-entry {
+  border-bottom: 1px solid var(--line);
+}
+
 .backup-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) auto 30px;
+  gap: 12px;
   align-items: center;
   min-height: 42px;
-  border-bottom: 1px solid var(--line);
 }
 
 .backup-name {
@@ -820,6 +848,39 @@ button:disabled {
 .backup-meta span {
   min-width: 58px;
   text-align: right;
+}
+
+.backup-restore-button {
+  flex: 0 0 auto;
+}
+
+.backup-restore-confirmation {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 0 13px;
+}
+
+.backup-restore-confirmation strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.backup-restore-confirmation p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.backup-restore-confirmation p span {
+  color: var(--danger);
+}
+
+.backup-confirmation-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
 .backup-state {
@@ -974,12 +1035,28 @@ button:disabled {
   }
 
   .backup-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) 30px;
     gap: 4px;
     padding: 9px 0;
   }
 
   .backup-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
     justify-content: space-between;
+  }
+
+  .backup-restore-button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .backup-restore-confirmation {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .backup-confirmation-actions button {
+    flex: 1;
   }
 }

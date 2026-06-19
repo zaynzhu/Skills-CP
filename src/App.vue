@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { LockKeyhole, Power, Save, Search } from '@lucide/vue'
+import { LockKeyhole, Power, RotateCcw, Save, Search } from '@lucide/vue'
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
@@ -8,6 +8,7 @@ import {
   loadSkillBackupsFromApi,
   loadSkillUsageFromApi,
   loadSkillsFromApi,
+  restoreSkillBackupFromApi,
   saveSkillContentToApi,
   setPluginEnabledFromApi
 } from './services/skillsApi'
@@ -38,6 +39,8 @@ const pendingPluginEnabled = ref<boolean | null>(null)
 const skillBackups = ref<SkillBackup[]>([])
 const isLoadingBackups = ref(false)
 const backupMessage = ref('')
+const pendingRestoreFileName = ref<string | null>(null)
+const isRestoringBackup = ref(false)
 const dataSourceMessage = ref('正在扫描本地 skills')
 const dataSourceMode = ref<'loading' | 'local' | 'error'>('loading')
 const skillUsageStats = ref<Record<string, SkillUsageStats>>({})
@@ -195,6 +198,7 @@ function getTokenizerLabel(skill: Skill): string {
 
 function selectSkill(skillId: string) {
   pendingPluginEnabled.value = null
+  pendingRestoreFileName.value = null
   selectedSkillId.value = skillId
 }
 
@@ -303,6 +307,40 @@ async function loadSkillBackups(skill: Skill) {
     if (requestId === backupRequestId && skill.id === selectedSkillId.value) {
       isLoadingBackups.value = false
     }
+  }
+}
+
+function requestBackupRestore(backupFileName: string) {
+  pendingRestoreFileName.value = backupFileName
+}
+
+function cancelBackupRestore() {
+  pendingRestoreFileName.value = null
+}
+
+async function confirmBackupRestore() {
+  const skill = selectedSkill.value
+  const backupFileName = pendingRestoreFileName.value
+
+  if (!skill?.sourcePath || skill.editable === false || !backupFileName) {
+    return
+  }
+
+  isRestoringBackup.value = true
+  editorInstance.value?.updateOptions({ readOnly: true })
+
+  try {
+    await restoreSkillBackupFromApi(skill.sourcePath, backupFileName)
+    pendingRestoreFileName.value = null
+    await loadSkillData()
+    showSaveNotice('已恢复历史版本，原内容已备份')
+  } catch (error) {
+    showSaveNotice(error instanceof Error ? error.message : '恢复 skill 备份失败')
+  } finally {
+    isRestoringBackup.value = false
+    editorInstance.value?.updateOptions({
+      readOnly: selectedSkill.value?.editable === false
+    })
   }
 }
 
@@ -429,6 +467,7 @@ watch(selectedSkill, async (skill) => {
     return
   }
 
+  pendingRestoreFileName.value = null
   draftContent.value = skill.content
 
   await nextTick()
@@ -625,7 +664,7 @@ onBeforeUnmount(() => {
               v-else-if="selectedSkill.editable !== false"
               class="secondary-button"
               type="button"
-              :disabled="!hasUnsavedChanges || isSaving"
+              :disabled="!hasUnsavedChanges || isSaving || isRestoringBackup"
               @click="saveCurrentSkill"
             >
               <Save :size="16" />
@@ -760,12 +799,57 @@ onBeforeUnmount(() => {
           <p v-else-if="backupMessage" class="backup-state error">{{ backupMessage }}</p>
 
           <div v-else-if="skillBackups.length" class="backup-list">
-            <div v-for="backup in skillBackups" :key="backup.fileName" class="backup-row">
-              <span class="backup-name">{{ backup.fileName }}</span>
-              <span class="backup-meta">
-                {{ backup.createdAt }}
-                <span>{{ formatFileSize(backup.size) }}</span>
-              </span>
+            <div v-for="backup in skillBackups" :key="backup.fileName" class="backup-entry">
+              <div class="backup-row">
+                <span class="backup-name">{{ backup.fileName }}</span>
+                <span class="backup-meta">
+                  {{ backup.createdAt }}
+                  <span>{{ formatFileSize(backup.size) }}</span>
+                </span>
+                <button
+                  class="icon-button backup-restore-button"
+                  type="button"
+                  title="恢复此版本"
+                  :aria-label="`恢复 ${backup.fileName}`"
+                  :disabled="isRestoringBackup || isSaving"
+                  @click="requestBackupRestore(backup.fileName)"
+                >
+                  <RotateCcw :size="15" />
+                </button>
+              </div>
+
+              <div
+                v-if="pendingRestoreFileName === backup.fileName"
+                class="backup-restore-confirmation"
+                role="alert"
+              >
+                <div>
+                  <strong>恢复到 {{ backup.createdAt }}？</strong>
+                  <p>
+                    磁盘中的当前版本会先自动备份。
+                    <span v-if="hasUnsavedChanges">编辑器中未保存的修改将丢失。</span>
+                  </p>
+                </div>
+                <div class="backup-confirmation-actions">
+                  <button
+                    class="secondary-button"
+                    type="button"
+                    :disabled="isRestoringBackup"
+                    @click="cancelBackupRestore"
+                  >
+                    取消
+                  </button>
+                  <button
+                    class="danger-button"
+                    type="button"
+                    :disabled="isRestoringBackup"
+                    @click="confirmBackupRestore"
+                  >
+                    <RotateCcw :size="16" />
+                    {{ isRestoringBackup ? '恢复中' : '确认恢复' }}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 

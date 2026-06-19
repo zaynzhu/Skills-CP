@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
@@ -37,5 +37,41 @@ describe('writeSkillContent', () => {
       content: '不应写入',
       allowedRoots: [resolve(rootDir)]
     })).rejects.toThrow('不允许写入该 skill 路径')
+  })
+
+  it('原子替换后保留原文件权限且不残留临时文件', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-write-'))
+    const skillDir = join(rootDir, 'demo-skill')
+    const skillFilePath = join(skillDir, 'SKILL.md')
+    await mkdir(skillDir)
+    await writeFile(skillFilePath, '旧内容')
+    await chmod(skillFilePath, 0o640)
+
+    await writeSkillContent({
+      skillPath: skillDir,
+      content: '新内容',
+      allowedRoots: [rootDir]
+    })
+
+    expect((await stat(skillFilePath)).mode & 0o777).toBe(0o640)
+    expect((await readdir(skillDir)).some((file) => file.includes('.tmp-'))).toBe(false)
+  })
+
+  it('拒绝写入指向允许目录外的 skill 符号链接', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-write-'))
+    const outsideRoot = await mkdtemp(join(tmpdir(), 'skills-cp-outside-'))
+    const outsideSkillDir = join(outsideRoot, 'outside-skill')
+    const linkedSkillDir = join(rootDir, 'linked-skill')
+    await mkdir(outsideSkillDir)
+    await writeFile(join(outsideSkillDir, 'SKILL.md'), '外部内容')
+    await symlink(outsideSkillDir, linkedSkillDir)
+
+    await expect(writeSkillContent({
+      skillPath: linkedSkillDir,
+      content: '不应写入',
+      allowedRoots: [rootDir]
+    })).rejects.toThrow('不允许写入该 skill 路径')
+
+    expect(await readFile(join(outsideSkillDir, 'SKILL.md'), 'utf8')).toBe('外部内容')
   })
 })
