@@ -16,6 +16,10 @@ Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Code
 - 用户和项目目录中的 skill 可编辑；系统与插件管理的 skill 由前后端共同限制为只读
 - Claude 与 Codex 插件支持真实启用/禁用，修改前自动备份对应配置文件
 - 插件状态操作会提示受影响的 skill 数量，并明确说明新会话生效
+- 读取最近 90 天的 Claude Code / Codex 本机会话日志，统计真实 skill 调用次数、会话数和最近使用时间
+- Claude 只统计 `Skill` 工具调用，Codex 只统计读取型工具实际打开 `SKILL.md` 的证据
+- 日志按文件修改时间和大小增量缓存，界面保留无法归属到当前 inventory 的历史调用数量
+- 支持按“90 天已用 / 90 天未见”筛选 skill
 - 保存可编辑 skill 前自动生成 `SKILL.md.bak-时间戳` 备份
 - 编辑器下方展示当前 skill 的备份历史，按时间从新到旧排列
 - 备份文件不计入 skill 文件数
@@ -38,6 +42,7 @@ npm run dev
 ```bash
 curl http://127.0.0.1:22001/api/health
 curl http://127.0.0.1:22001/api/skills
+curl http://127.0.0.1:22001/api/usage/skills
 curl --get --data-urlencode "sourcePath=/完整路径/skill-name" http://127.0.0.1:22001/api/skills/backups
 curl -X PATCH http://127.0.0.1:22001/api/plugins/enabled \
   -H 'Content-Type: application/json' \
@@ -57,5 +62,5 @@ npm run build
 - 支持自定义扫描目录
 - 接入 tokenizer 估算真实 token 成本
 - 支持从备份恢复 `SKILL.md`
-- 解析 Claude Code / Codex 会话日志
-- 增加使用统计、profile 管理和模板生成器
+- 将日志统计持久化到 SQLite，支持时间趋势和更长周期
+- 增加 profile 管理和模板生成器

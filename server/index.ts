@@ -3,6 +3,7 @@ import express from 'express'
 import { listSkillBackups } from './services/skillBackups'
 import { discoverSkillDirectories, isSkillPathEditable } from './services/skillInventory'
 import { scanSkillDirectories } from './services/skillScanner'
+import { buildSkillUsageStats, scanSkillUsage } from './services/skillUsage'
 import { writeSkillContent } from './services/skillWriter'
 import { PluginSettingsError, setPluginEnabled } from './services/pluginSettings'
 
@@ -34,6 +35,32 @@ app.get('/api/skills', async (_request, response) => {
     console.error('扫描 skills 失败', error)
     response.status(500).json({
       message: '扫描 skills 失败'
+    })
+  }
+})
+
+app.get('/api/usage/skills', async (_request, response) => {
+  try {
+    const directories = await discoverSkillDirectories(process.cwd())
+    const skills = await scanSkillDirectories(directories)
+    const usage = await scanSkillUsage()
+    const stats = buildSkillUsageStats(skills, usage.events)
+    const matchedInvocations = Object.values(stats).reduce((total, item) => {
+      return total + item.invocationCount
+    }, 0)
+
+    response.json({
+      stats,
+      summary: {
+        ...usage.summary,
+        matchedInvocations,
+        unmatchedInvocations: usage.events.length - matchedInvocations
+      }
+    })
+  } catch (error) {
+    console.error('读取 skill 使用统计失败', error)
+    response.status(500).json({
+      message: '读取 skill 使用统计失败'
     })
   }
 })

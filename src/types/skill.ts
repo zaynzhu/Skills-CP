@@ -34,6 +34,25 @@ export interface SkillBackup {
   createdAt: string
 }
 
+export interface SkillUsageStats {
+  skillId: string
+  invocationCount: number
+  sessionCount: number
+  lastUsedAt: string
+}
+
+export interface SkillUsageSummary {
+  lookbackDays: number
+  scannedFiles: number
+  skippedFiles: number
+  claudeInvocations: number
+  codexInvocations: number
+  matchedInvocations: number
+  unmatchedInvocations: number
+  scannedAt: string
+  periodStart: string
+}
+
 export type SkillScope = 'user' | 'project' | 'system'
 
 export type PluginPlatform = 'claude' | 'codex'

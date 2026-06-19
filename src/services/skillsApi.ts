@@ -1,4 +1,10 @@
-import type { PluginPlatform, Skill, SkillBackup } from '../types/skill'
+import type {
+  PluginPlatform,
+  Skill,
+  SkillBackup,
+  SkillUsageStats,
+  SkillUsageSummary
+} from '../types/skill'
 
 interface SkillsApiResponse {
   skills: Skill[]
@@ -91,4 +97,19 @@ export async function setPluginEnabledFromApi(
   }
 
   return await response.json() as PluginSettingsResult
+}
+
+interface SkillUsageApiResponse {
+  stats: Record<string, SkillUsageStats>
+  summary: SkillUsageSummary
+}
+
+export async function loadSkillUsageFromApi(): Promise<SkillUsageApiResponse> {
+  const response = await fetch('/api/usage/skills')
+
+  if (!response.ok) {
+    throw new Error(`读取 skill 使用统计失败：${response.status}`)
+  }
+
+  return await response.json() as SkillUsageApiResponse
 }

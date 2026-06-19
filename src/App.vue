@@ -6,11 +6,19 @@ import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
 import {
   loadSkillBackupsFromApi,
+  loadSkillUsageFromApi,
   loadSkillsFromApi,
   saveSkillContentToApi,
   setPluginEnabledFromApi
 } from './services/skillsApi'
-import type { PluginPlatform, Skill, SkillBackup, SkillType, TriggerMatch } from './types/skill'
+import type {
+  PluginPlatform,
+  Skill,
+  SkillBackup,
+  SkillType,
+  SkillUsageStats,
+  TriggerMatch
+} from './types/skill'
 import { findTriggeredSkills } from './utils/triggerMatcher'
 
 const HIGH_COST_THRESHOLD = 4500
@@ -21,6 +29,7 @@ const selectedSkillId = ref('')
 const draftContent = ref('')
 const triggerMessage = ref('')
 const inventoryQuery = ref('')
+const usageFilter = ref<'all' | 'used' | 'unused'>('all')
 const triggerMatches = ref<TriggerMatch[]>([])
 const saveNotice = ref('')
 const isSaving = ref(false)
@@ -31,10 +40,14 @@ const isLoadingBackups = ref(false)
 const backupMessage = ref('')
 const dataSourceMessage = ref('正在扫描本地 skills')
 const dataSourceMode = ref<'loading' | 'local' | 'error'>('loading')
+const skillUsageStats = ref<Record<string, SkillUsageStats>>({})
+const usageMessage = ref('正在读取真实会话日志')
+const usageState = ref<'loading' | 'ready' | 'error'>('loading')
 const editorElement = ref<HTMLElement | null>(null)
 const editorInstance = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(null)
 let saveNoticeTimer = 0
 let backupRequestId = 0
+let usageRequestId = 0
 
 const sortedSkills = computed(() => {
   return [...skills.value].sort((leftSkill, rightSkill) => rightSkill.tokenCount - leftSkill.tokenCount)
@@ -42,19 +55,23 @@ const sortedSkills = computed(() => {
 
 const filteredSkills = computed(() => {
   const query = inventoryQuery.value.trim().toLowerCase()
-
-  if (!query) {
-    return sortedSkills.value
-  }
-
-  return sortedSkills.value.filter((skill) => {
-    return [
+  const queryFilteredSkills = query
+    ? sortedSkills.value.filter((skill) => [
       skill.name,
       skill.description,
       skill.sourceLabel,
       skill.sourcePath,
       skill.pluginId
-    ].some((value) => value?.toLowerCase().includes(query))
+    ].some((value) => value?.toLowerCase().includes(query)))
+    : sortedSkills.value
+
+  if (usageFilter.value === 'all' || usageState.value !== 'ready') {
+    return queryFilteredSkills
+  }
+
+  return queryFilteredSkills.filter((skill) => {
+    const invocationCount = skillUsageStats.value[skill.id]?.invocationCount ?? 0
+    return usageFilter.value === 'used' ? invocationCount > 0 : invocationCount === 0
   })
 })
 
@@ -68,6 +85,10 @@ const duplicateGroupCount = computed(() => {
       .filter((skill) => (skill.duplicateCount ?? 1) > 1)
       .map((skill) => skill.name.trim().toLowerCase())
   ).size
+})
+
+const usedSkillCount = computed(() => {
+  return Object.keys(skillUsageStats.value).length
 })
 
 const selectedSkill = computed(() => {
@@ -110,6 +131,11 @@ const selectedPluginSkillCount = computed(() => {
   }).length
 })
 
+const selectedSkillUsage = computed(() => {
+  const skillId = selectedSkill.value?.id
+  return skillId ? skillUsageStats.value[skillId] : undefined
+})
+
 function getTypeLabel(type: SkillType): string {
   return type === 'model' ? '模型可调用' : '用户可调用'
 }
@@ -124,6 +150,17 @@ function formatFileSize(size: number): string {
   }
 
   return `${(size / 1024).toFixed(1)} KB`
+}
+
+function formatUsageDate(timestamp: string): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).format(new Date(timestamp)).replaceAll('/', '-')
 }
 
 function getSourceLabel(skill: Skill): string {
@@ -345,11 +382,39 @@ async function loadSkillData() {
     triggerMatches.value = []
     dataSourceMode.value = 'local'
     dataSourceMessage.value = `真实记录 ${loadedSkills.length} · 启用 ${loadedSkills.filter((skill) => skill.enabled).length}`
+    void loadSkillUsageData()
   } catch {
     skills.value = []
     selectedSkillId.value = ''
     dataSourceMode.value = 'error'
     dataSourceMessage.value = '真实数据读取失败'
+    skillUsageStats.value = {}
+  }
+}
+
+async function loadSkillUsageData() {
+  const requestId = ++usageRequestId
+  usageState.value = 'loading'
+  usageMessage.value = '正在读取真实会话日志'
+
+  try {
+    const usage = await loadSkillUsageFromApi()
+
+    if (requestId !== usageRequestId) {
+      return
+    }
+
+    skillUsageStats.value = usage.stats
+    usageState.value = 'ready'
+    usageMessage.value = `近 ${usage.summary.lookbackDays} 天 · ${usage.summary.matchedInvocations} 次已归属 · ${usage.summary.unmatchedInvocations} 次待归属 · ${usage.summary.scannedFiles} 个日志`
+  } catch {
+    if (requestId !== usageRequestId) {
+      return
+    }
+
+    skillUsageStats.value = {}
+    usageState.value = 'error'
+    usageMessage.value = '真实日志统计读取失败'
   }
 }
 
@@ -436,6 +501,34 @@ onBeforeUnmount(() => {
         <div class="inventory-facts">
           <span>{{ enabledSkillCount }} 条启用</span>
           <span>{{ duplicateGroupCount }} 组同名</span>
+          <span>{{ usedSkillCount }} 条有日志实证</span>
+        </div>
+
+        <div class="usage-toolbar">
+          <div class="segmented-control" aria-label="使用情况筛选">
+            <button
+              type="button"
+              :class="{ active: usageFilter === 'all' }"
+              @click="usageFilter = 'all'"
+            >
+              全部
+            </button>
+            <button
+              type="button"
+              :class="{ active: usageFilter === 'used' }"
+              @click="usageFilter = 'used'"
+            >
+              90天已用
+            </button>
+            <button
+              type="button"
+              :class="{ active: usageFilter === 'unused' }"
+              @click="usageFilter = 'unused'"
+            >
+              90天未见
+            </button>
+          </div>
+          <span class="usage-summary" :class="usageState">{{ usageMessage }}</span>
         </div>
 
         <button
@@ -484,6 +577,14 @@ onBeforeUnmount(() => {
                 同名 ×{{ skill.duplicateCount }}
               </span>
               <span v-if="skill.managed" class="managed-pill">受管理</span>
+              <span
+                class="usage-pill"
+                :class="{ unused: !skillUsageStats[skill.id] }"
+              >
+                {{ skillUsageStats[skill.id]
+                  ? `日志调用 ${skillUsageStats[skill.id].invocationCount}`
+                  : '90天未见' }}
+              </span>
             </span>
             <span class="status-pill" :class="{ inactive: !skill.enabled }">
               {{ getAvailabilityLabel(skill) }}
@@ -541,6 +642,11 @@ onBeforeUnmount(() => {
           <span v-if="selectedSkill.pluginVersion">v{{ selectedSkill.pluginVersion }}</span>
           <span v-if="(selectedSkill.duplicateCount ?? 1) > 1">
             同名来源 {{ selectedSkill.duplicateCount }} 个
+          </span>
+          <span>日志调用 {{ selectedSkillUsage?.invocationCount ?? 0 }} 次</span>
+          <span>涉及 {{ selectedSkillUsage?.sessionCount ?? 0 }} 个会话</span>
+          <span v-if="selectedSkillUsage">
+            最近 {{ formatUsageDate(selectedSkillUsage.lastUsedAt) }}
           </span>
         </div>
 
