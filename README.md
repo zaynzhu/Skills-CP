@@ -2,20 +2,22 @@
 
 Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Codex skills。
 
-当前阶段已经接入本地扫描、真实保存和备份历史 API：优先扫描本机 skills 目录，后端不可用或未扫描到结果时回退 mock 数据。
+当前阶段已经接入真实 skill inventory、真实保存和备份历史 API。页面数据来自本机目录与插件配置，读取失败时明确报错，不再回退 mock 数据。
 
 ## 当前功能
 
-- 左侧展示本地扫描到的 skills，后端不可用时展示 5 个 mock skill
-- 展示 skill 名称、类型、token 估算、最近修改时间、启用状态和文件数
-- 只读扫描 `~/.claude/skills`、`~/.codex/skills`、项目 `.claude/skills`、项目 `.codex/skills`
-- 右侧用 Monaco Editor 编辑当前选中 skill 的 `SKILL.md`
-- 点击保存后真实写入扫描到的 `SKILL.md`，写入前自动生成 `SKILL.md.bak-时间戳` 备份
+- 扫描 Claude、Codex、Agents 的全局与当前项目 skill 目录
+- 从 `~/.codex/config.toml` 读取 Codex 插件启用状态，并按插件 manifest 扫描当前版本声明的 skill
+- 从 Claude `installed_plugins.json` 和 `settings.json` 读取插件安装与启用状态，并排除其他 Agent 的插件副本
+- 使用 YAML 解析完整 frontmatter，支持多行 description
+- 展示真实来源、插件版本、作用域、配置状态、文件数和 token 粗略估算
+- 标记跨平台或跨目录的同名 skill，并支持按名称、插件、来源和路径筛选
+- 右侧用 Monaco Editor 查看当前选中 skill 的 `SKILL.md`
+- 用户和项目目录中的 skill 可编辑；系统与插件管理的 skill 由前后端共同限制为只读
+- 保存可编辑 skill 前自动生成 `SKILL.md.bak-时间戳` 备份
 - 编辑器下方展示当前 skill 的备份历史，按时间从新到旧排列
 - 备份文件不计入 skill 文件数
-- 顶部输入用户消息后可试触发 skill
-- 关闭的 skill 不参与试触发
-- 命中的 skill 会在列表中高亮，并展示模拟触发结果
+- 顶部保留关键词规则模拟，界面明确标注它不代表真实 Agent 决策
 
 ## 运行
 
@@ -46,6 +48,8 @@ npm run build
 
 ## 后续规划
 
+- 通过 Claude / Codex 的真实配置实现插件启用和禁用
+- 将列表接口与 `SKILL.md` 内容接口拆开，降低大型 inventory 的首屏载荷
 - 支持自定义扫描目录
 - 接入 tokenizer 估算真实 token 成本
 - 支持从备份恢复 `SKILL.md`

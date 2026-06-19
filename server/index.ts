@@ -1,7 +1,7 @@
 import cors from 'cors'
 import express from 'express'
-import { getDefaultSkillDirectories } from './config/skillDirs'
 import { listSkillBackups } from './services/skillBackups'
+import { discoverSkillDirectories, isSkillPathEditable } from './services/skillInventory'
 import { scanSkillDirectories } from './services/skillScanner'
 import { writeSkillContent } from './services/skillWriter'
 
@@ -22,7 +22,7 @@ app.get('/api/health', (_request, response) => {
 
 app.get('/api/skills', async (_request, response) => {
   try {
-    const directories = getDefaultSkillDirectories(process.cwd())
+    const directories = await discoverSkillDirectories(process.cwd())
     const skills = await scanSkillDirectories(directories)
 
     response.json({
@@ -48,7 +48,7 @@ app.get('/api/skills/backups', async (request, response) => {
       return
     }
 
-    const directories = getDefaultSkillDirectories(process.cwd())
+    const directories = await discoverSkillDirectories(process.cwd())
     const backups = await listSkillBackups({
       skillPath: sourcePath,
       allowedRoots: directories.map((directory) => directory.path)
@@ -77,7 +77,15 @@ app.put('/api/skills/content', async (request, response) => {
       return
     }
 
-    const directories = getDefaultSkillDirectories(process.cwd())
+    const directories = await discoverSkillDirectories(process.cwd())
+
+    if (!isSkillPathEditable(sourcePath, directories)) {
+      response.status(403).json({
+        message: '系统或插件管理的 skill 为只读'
+      })
+      return
+    }
+
     const result = await writeSkillContent({
       skillPath: sourcePath,
       content,

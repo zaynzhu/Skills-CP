@@ -1,5 +1,6 @@
 import { access, readdir, readFile, stat } from 'node:fs/promises'
-import { basename, join, relative } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
+import { parse as parseYaml } from 'yaml'
 import type { Skill, SkillType } from '../../src/types/skill'
 import type { SkillDirectoryConfig } from '../config/skillDirs'
 
@@ -14,9 +15,18 @@ interface Frontmatter {
 
 export async function scanSkillDirectories(directories: SkillDirectoryConfig[]): Promise<Skill[]> {
   const scannedGroups = await Promise.all(directories.map((directory) => scanSkillDirectory(directory)))
+  const skills = scannedGroups.flat()
+  const duplicateCounts = skills.reduce<Map<string, number>>((counts, skill) => {
+    const normalizedName = skill.name.trim().toLowerCase()
+    counts.set(normalizedName, (counts.get(normalizedName) ?? 0) + 1)
+    return counts
+  }, new Map())
 
-  return scannedGroups
-    .flat()
+  return skills
+    .map((skill) => ({
+      ...skill,
+      duplicateCount: duplicateCounts.get(skill.name.trim().toLowerCase()) ?? 1
+    }))
     .sort((leftSkill, rightSkill) => rightSkill.tokenCount - leftSkill.tokenCount)
 }
 
@@ -25,7 +35,8 @@ async function scanSkillDirectory(directory: SkillDirectoryConfig): Promise<Skil
     return []
   }
 
-  const skillDirectories = await findSkillDirectories(directory.path)
+  const excludedPaths = new Set((directory.excludedPaths ?? []).map((path) => resolve(path)))
+  const skillDirectories = await findSkillDirectories(directory.path, 0, excludedPaths)
   const skills = await Promise.all(
     skillDirectories.map((skillPath) => readSkill(directory, skillPath))
   )
@@ -33,7 +44,15 @@ async function scanSkillDirectory(directory: SkillDirectoryConfig): Promise<Skil
   return skills.filter((skill): skill is Skill => Boolean(skill))
 }
 
-async function findSkillDirectories(rootPath: string, depth = 0): Promise<string[]> {
+async function findSkillDirectories(
+  rootPath: string,
+  depth = 0,
+  excludedPaths = new Set<string>()
+): Promise<string[]> {
+  if (excludedPaths.has(resolve(rootPath))) {
+    return []
+  }
+
   if (await pathExists(join(rootPath, SKILL_FILE_NAME))) {
     return [rootPath]
   }
@@ -47,7 +66,7 @@ async function findSkillDirectories(rootPath: string, depth = 0): Promise<string
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(rootPath, entry.name))
   const nestedResults = await Promise.all(
-    childDirectories.map((childPath) => findSkillDirectories(childPath, depth + 1))
+    childDirectories.map((childPath) => findSkillDirectories(childPath, depth + 1, excludedPaths))
   )
 
   return nestedResults.flat()
@@ -62,62 +81,45 @@ async function readSkill(directory: SkillDirectoryConfig, skillPath: string): Pr
   const name = frontmatter.name || basename(skillPath)
 
   return {
-    id: `${directory.sourceType}:${slugify(relativeSkillPath)}`,
+    id: `${directory.sourceId ?? directory.sourceType}:${slugify(relativeSkillPath)}`,
     name,
     type: frontmatter.type || 'model',
     description: frontmatter.description || '',
     tokenCount: estimateTokenCount(content),
     fileCount: await countFiles(skillPath),
     updatedAt: formatDate(skillStats.mtime),
-    enabled: true,
+    enabled: directory.enabled ?? true,
     content,
     sourcePath: skillPath,
-    sourceType: directory.sourceType
+    sourceType: directory.sourceType,
+    sourceLabel: directory.label,
+    editable: directory.editable ?? true,
+    managed: directory.managed ?? false,
+    pluginId: directory.pluginId,
+    pluginVersion: directory.pluginVersion,
+    scope: directory.scope,
+    projectPath: directory.projectPath
   }
 }
 
 function parseFrontmatter(content: string): Frontmatter {
-  const match = content.match(/^---\n([\s\S]*?)\n---/)
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
 
   if (!match) {
     return {}
   }
 
-  return match[1].split('\n').reduce<Frontmatter>((frontmatter, line) => {
-    const separatorIndex = line.indexOf(':')
+  const parsed = parseYaml(match[1]) as Record<string, unknown> | null
 
-    if (separatorIndex === -1) {
-      return frontmatter
-    }
-
-    const key = line.slice(0, separatorIndex).trim()
-    const value = normalizeFrontmatterValue(line.slice(separatorIndex + 1).trim())
-
-    if (key === 'name') {
-      frontmatter.name = value
-    }
-
-    if (key === 'description') {
-      frontmatter.description = value
-    }
-
-    if (key === 'type' && (value === 'model' || value === 'user')) {
-      frontmatter.type = value
-    }
-
-    return frontmatter
-  }, {})
-}
-
-function normalizeFrontmatterValue(value: string): string {
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1)
+  if (!parsed) {
+    return {}
   }
 
-  return value
+  return {
+    name: typeof parsed.name === 'string' ? parsed.name : undefined,
+    description: typeof parsed.description === 'string' ? parsed.description : undefined,
+    type: parsed.type === 'model' || parsed.type === 'user' ? parsed.type : undefined
+  }
 }
 
 async function countFiles(directoryPath: string): Promise<number> {

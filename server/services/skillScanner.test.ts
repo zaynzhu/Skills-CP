@@ -90,4 +90,71 @@ description: "生成或编辑图片。"
       description: '生成或编辑图片。'
     })
   })
+
+  it('使用 YAML 解析多行 description，并保留真实来源状态', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-'))
+    const skillDir = join(rootDir, 'multiline')
+    await mkdir(skillDir)
+    await writeFile(join(skillDir, 'SKILL.md'), `---
+name: multiline
+description: |
+  第一行说明
+  第二行说明
+---
+
+# Multiline
+`)
+
+    const skills = await scanSkillDirectories([
+      {
+        path: rootDir,
+        sourceType: 'codex-plugin',
+        sourceId: 'codex-plugin:toolbox@test-market',
+        label: 'Codex 插件 · toolbox',
+        enabled: false,
+        editable: false,
+        managed: true,
+        pluginId: 'toolbox@test-market',
+        pluginVersion: '1.2.3',
+        scope: 'user'
+      }
+    ])
+
+    expect(skills[0]).toMatchObject({
+      id: 'codex-plugin:toolbox@test-market:multiline',
+      description: '第一行说明\n第二行说明\n',
+      enabled: false,
+      editable: false,
+      managed: true,
+      sourceLabel: 'Codex 插件 · toolbox',
+      pluginId: 'toolbox@test-market',
+      pluginVersion: '1.2.3',
+      scope: 'user'
+    })
+  })
+
+  it('为不同来源中的同名 skill 标记重复数量', async () => {
+    const firstRoot = await mkdtemp(join(tmpdir(), 'skills-cp-first-'))
+    const secondRoot = await mkdtemp(join(tmpdir(), 'skills-cp-second-'))
+
+    await mkdir(join(firstRoot, 'shared'))
+    await mkdir(join(secondRoot, 'shared'))
+    await writeFile(join(firstRoot, 'shared', 'SKILL.md'), '---\nname: shared\n---\n')
+    await writeFile(join(secondRoot, 'shared', 'SKILL.md'), '---\nname: Shared\n---\n')
+
+    const skills = await scanSkillDirectories([
+      {
+        path: firstRoot,
+        sourceType: 'claude-global',
+        label: 'Claude 全局'
+      },
+      {
+        path: secondRoot,
+        sourceType: 'agents-global',
+        label: 'Agents 共享'
+      }
+    ])
+
+    expect(skills.map((skill) => skill.duplicateCount)).toEqual([2, 2])
+  })
 })

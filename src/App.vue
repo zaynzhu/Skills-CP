@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { Power, Save, Search } from '@lucide/vue'
+import { LockKeyhole, Save, Search } from '@lucide/vue'
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
-import { mockSkills } from './data/mockSkills'
 import {
   loadSkillBackupsFromApi,
   loadSkillsFromApi,
@@ -16,10 +15,11 @@ import { findTriggeredSkills } from './utils/triggerMatcher'
 const HIGH_COST_THRESHOLD = 4500
 const SAVE_NOTICE_DURATION = 1800
 
-const skills = ref<Skill[]>(mockSkills.map((skill) => ({ ...skill })))
-const selectedSkillId = ref(skills.value[0]?.id ?? '')
+const skills = ref<Skill[]>([])
+const selectedSkillId = ref('')
 const draftContent = ref('')
 const triggerMessage = ref('')
+const inventoryQuery = ref('')
 const triggerMatches = ref<TriggerMatch[]>([])
 const saveNotice = ref('')
 const isSaving = ref(false)
@@ -27,7 +27,7 @@ const skillBackups = ref<SkillBackup[]>([])
 const isLoadingBackups = ref(false)
 const backupMessage = ref('')
 const dataSourceMessage = ref('正在扫描本地 skills')
-const dataSourceMode = ref<'loading' | 'local' | 'mock'>('loading')
+const dataSourceMode = ref<'loading' | 'local' | 'error'>('loading')
 const editorElement = ref<HTMLElement | null>(null)
 const editorInstance = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(null)
 let saveNoticeTimer = 0
@@ -35,6 +35,36 @@ let backupRequestId = 0
 
 const sortedSkills = computed(() => {
   return [...skills.value].sort((leftSkill, rightSkill) => rightSkill.tokenCount - leftSkill.tokenCount)
+})
+
+const filteredSkills = computed(() => {
+  const query = inventoryQuery.value.trim().toLowerCase()
+
+  if (!query) {
+    return sortedSkills.value
+  }
+
+  return sortedSkills.value.filter((skill) => {
+    return [
+      skill.name,
+      skill.description,
+      skill.sourceLabel,
+      skill.sourcePath,
+      skill.pluginId
+    ].some((value) => value?.toLowerCase().includes(query))
+  })
+})
+
+const enabledSkillCount = computed(() => {
+  return skills.value.filter((skill) => skill.enabled).length
+})
+
+const duplicateGroupCount = computed(() => {
+  return new Set(
+    skills.value
+      .filter((skill) => (skill.duplicateCount ?? 1) > 1)
+      .map((skill) => skill.name.trim().toLowerCase())
+  ).size
 })
 
 const selectedSkill = computed(() => {
@@ -70,11 +100,27 @@ function formatFileSize(size: number): string {
 }
 
 function getSourceLabel(skill: Skill): string {
-  if (!skill.sourceType) {
-    return 'mock'
+  return skill.sourceLabel ?? skill.sourceType ?? '未知来源'
+}
+
+function getScopeLabel(skill: Skill): string {
+  if (skill.scope === 'system') {
+    return '系统级'
   }
 
-  return skill.sourceType
+  if (skill.scope === 'project') {
+    return '项目级'
+  }
+
+  return '用户级'
+}
+
+function getAvailabilityLabel(skill: Skill): string {
+  if (skill.pluginId) {
+    return skill.enabled ? '插件已启用' : '插件未启用'
+  }
+
+  return skill.enabled ? '目录已生效' : '目录未生效'
 }
 
 function selectSkill(skillId: string) {
@@ -89,24 +135,10 @@ function runTrigger() {
   }
 }
 
-function toggleSkill(skillId: string) {
-  const skill = skills.value.find((currentSkill) => currentSkill.id === skillId)
-
-  if (!skill) {
-    return
-  }
-
-  skill.enabled = !skill.enabled
-
-  if (triggerMessage.value.trim()) {
-    runTrigger()
-  }
-}
-
 async function saveCurrentSkill() {
   const skill = selectedSkill.value
 
-  if (!skill) {
+  if (!skill || skill.editable === false) {
     return
   }
 
@@ -213,7 +245,8 @@ function createEditor() {
     lineHeight: 21,
     padding: { top: 14, bottom: 14 },
     scrollBeyondLastLine: false,
-    wordWrap: 'on'
+    wordWrap: 'on',
+    readOnly: selectedSkill.value?.editable === false
   })
 
   editorInstance.value.onDidChangeModelContent(() => {
@@ -230,8 +263,10 @@ async function loadSkillData() {
     const loadedSkills = await loadSkillsFromApi()
 
     if (loadedSkills.length === 0) {
-      dataSourceMode.value = 'mock'
-      dataSourceMessage.value = '未扫描到本地 skill，当前显示 mock 数据'
+      skills.value = []
+      selectedSkillId.value = ''
+      dataSourceMode.value = 'error'
+      dataSourceMessage.value = '没有发现真实 skill'
       return
     }
 
@@ -239,10 +274,12 @@ async function loadSkillData() {
     selectedSkillId.value = sortedSkills.value[0]?.id ?? ''
     triggerMatches.value = []
     dataSourceMode.value = 'local'
-    dataSourceMessage.value = `已扫描到 ${loadedSkills.length} 个本地 skill`
+    dataSourceMessage.value = `真实记录 ${loadedSkills.length} · 启用 ${loadedSkills.filter((skill) => skill.enabled).length}`
   } catch {
-    dataSourceMode.value = 'mock'
-    dataSourceMessage.value = '后端未连接，当前显示 mock 数据'
+    skills.value = []
+    selectedSkillId.value = ''
+    dataSourceMode.value = 'error'
+    dataSourceMessage.value = '真实数据读取失败'
   }
 }
 
@@ -254,10 +291,15 @@ watch(selectedSkill, async (skill) => {
   draftContent.value = skill.content
 
   await nextTick()
+  createEditor()
 
   if (editorInstance.value && editorInstance.value.getValue() !== skill.content) {
     editorInstance.value.setValue(skill.content)
   }
+
+  editorInstance.value?.updateOptions({
+    readOnly: skill.editable === false
+  })
 
   void loadSkillBackups(skill)
 }, { immediate: true })
@@ -282,17 +324,17 @@ onBeforeUnmount(() => {
       </section>
 
       <form class="trigger-box" @submit.prevent="runTrigger">
-        <label class="trigger-label" for="trigger-message">试触发消息</label>
+        <label class="trigger-label" for="trigger-message">关键词规则模拟</label>
         <div class="trigger-row">
           <input
             id="trigger-message"
             v-model="triggerMessage"
             type="text"
-            placeholder="例如：帮我分析 PDF 表格，顺便 review 代码"
+            placeholder="输入一段消息，检查哪些已启用 skill 会被关键词规则命中"
           >
           <button class="primary-button" type="submit">
             <Search :size="17" />
-            试触发
+            模拟匹配
           </button>
         </div>
       </form>
@@ -302,17 +344,32 @@ onBeforeUnmount(() => {
       <aside class="skill-list" aria-label="Skill 列表">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow">按 token 成本降序</p>
+            <p class="eyebrow">真实来源 · 按 token 估算降序</p>
             <h2>Skills</h2>
           </div>
           <div class="list-summary">
             <span class="data-source" :class="dataSourceMode">{{ dataSourceMessage }}</span>
-            <span class="count-badge">{{ sortedSkills.length }}</span>
+            <span class="count-badge">{{ filteredSkills.length }}/{{ sortedSkills.length }}</span>
           </div>
         </div>
 
+        <label class="inventory-filter">
+          <Search :size="15" />
+          <input
+            v-model="inventoryQuery"
+            type="search"
+            placeholder="筛选名称、插件、来源或路径"
+            aria-label="筛选 skill"
+          >
+        </label>
+
+        <div class="inventory-facts">
+          <span>{{ enabledSkillCount }} 条启用</span>
+          <span>{{ duplicateGroupCount }} 组同名</span>
+        </div>
+
         <button
-          v-for="skill in sortedSkills"
+          v-for="skill in filteredSkills"
           :key="skill.id"
           class="skill-item"
           :class="{
@@ -342,27 +399,29 @@ onBeforeUnmount(() => {
           </span>
 
           <span v-if="skill.sourcePath" class="skill-source">
-            {{ getSourceLabel(skill) }} · {{ skill.sourcePath }}
+            {{ getSourceLabel(skill) }}
+            <template v-if="skill.pluginVersion"> · v{{ skill.pluginVersion }}</template>
+          </span>
+
+          <span v-if="skill.sourcePath" class="skill-path">
+            {{ skill.sourcePath }}
           </span>
 
           <span class="skill-footer">
-            <span v-if="triggeredSkillIds.has(skill.id)" class="match-pill">命中</span>
-            <span v-else class="match-placeholder">未命中</span>
-            <span class="toggle-wrap" @click.stop>
-              <input
-                :id="`toggle-${skill.id}`"
-                class="toggle-input"
-                type="checkbox"
-                :checked="skill.enabled"
-                @change="toggleSkill(skill.id)"
-              >
-              <label class="toggle-label" :for="`toggle-${skill.id}`">
-                <Power :size="13" />
-                {{ skill.enabled ? '启用' : '禁用' }}
-              </label>
+            <span class="skill-signals">
+              <span v-if="triggeredSkillIds.has(skill.id)" class="match-pill">模拟命中</span>
+              <span v-if="(skill.duplicateCount ?? 1) > 1" class="duplicate-pill">
+                同名 ×{{ skill.duplicateCount }}
+              </span>
+              <span v-if="skill.managed" class="managed-pill">受管理</span>
+            </span>
+            <span class="status-pill" :class="{ inactive: !skill.enabled }">
+              {{ getAvailabilityLabel(skill) }}
             </span>
           </span>
         </button>
+
+        <p v-if="filteredSkills.length === 0" class="inventory-empty">没有符合筛选条件的 skill</p>
       </aside>
 
       <section v-if="selectedSkill" class="detail-panel">
@@ -375,6 +434,7 @@ onBeforeUnmount(() => {
           <div class="detail-actions">
             <span v-if="saveNotice" class="save-notice">{{ saveNotice }}</span>
             <button
+              v-if="selectedSkill.editable !== false"
               class="secondary-button"
               type="button"
               :disabled="!hasUnsavedChanges || isSaving"
@@ -383,6 +443,10 @@ onBeforeUnmount(() => {
               <Save :size="16" />
               {{ isSaving ? '保存中' : '保存' }}
             </button>
+            <button v-else class="secondary-button" type="button" disabled>
+              <LockKeyhole :size="16" />
+              受管理，只读
+            </button>
           </div>
         </div>
 
@@ -390,13 +454,22 @@ onBeforeUnmount(() => {
           <span>{{ getTypeLabel(selectedSkill.type) }}</span>
           <span>{{ formatTokenCount(selectedSkill.tokenCount) }} tokens</span>
           <span>{{ selectedSkill.fileCount }} 个文件</span>
-          <span>{{ selectedSkill.enabled ? '已启用' : '已禁用' }}</span>
+          <span>{{ getAvailabilityLabel(selectedSkill) }}</span>
           <span v-if="selectedSkill.sourcePath">{{ getSourceLabel(selectedSkill) }}</span>
+          <span>{{ getScopeLabel(selectedSkill) }}</span>
+          <span v-if="selectedSkill.pluginVersion">v{{ selectedSkill.pluginVersion }}</span>
+          <span v-if="(selectedSkill.duplicateCount ?? 1) > 1">
+            同名来源 {{ selectedSkill.duplicateCount }} 个
+          </span>
         </div>
 
-        <div ref="editorElement" class="editor-shell" />
+        <div
+          ref="editorElement"
+          class="editor-shell"
+          :class="{ readonly: selectedSkill.editable === false }"
+        />
 
-        <section class="backup-history" aria-label="备份历史">
+        <section v-if="selectedSkill.editable !== false" class="backup-history" aria-label="备份历史">
           <div class="panel-heading compact">
             <div>
               <p class="eyebrow">SKILL.md 备份</p>
@@ -419,15 +492,15 @@ onBeforeUnmount(() => {
           </div>
 
           <p v-else class="backup-state">
-            {{ selectedSkill.sourcePath ? '还没有备份，首次保存后会出现在这里' : 'mock 数据不读取本地备份' }}
+            还没有备份，首次保存后会出现在这里
           </p>
         </section>
 
         <div class="trigger-result">
           <div class="panel-heading compact">
             <div>
-              <p class="eyebrow">模拟触发结果</p>
-              <h2>Matches</h2>
+              <p class="eyebrow">关键词规则模拟，不代表真实 Agent 决策</p>
+              <h2>模拟结果</h2>
             </div>
           </div>
 
@@ -442,13 +515,18 @@ onBeforeUnmount(() => {
           </div>
 
           <p v-else class="empty-result">
-            当前没有匹配到可触发 skill
+            当前没有匹配到已启用的 skill
           </p>
 
           <p v-if="selectedTriggerMatch" class="selected-match">
             当前选中 skill 命中 {{ selectedTriggerMatch.score }} 个关键词。
           </p>
         </div>
+      </section>
+
+      <section v-else class="detail-panel empty-detail">
+        <strong>没有可显示的真实 skill</strong>
+        <span>检查后端连接和本地 skill 配置。</span>
       </section>
     </section>
   </main>

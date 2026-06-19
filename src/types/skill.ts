@@ -12,6 +12,14 @@ export interface Skill {
   content: string
   sourcePath?: string
   sourceType?: SkillSourceType
+  sourceLabel?: string
+  editable?: boolean
+  managed?: boolean
+  pluginId?: string
+  pluginVersion?: string
+  scope?: SkillScope
+  projectPath?: string
+  duplicateCount?: number
 }
 
 export interface TriggerMatch {
@@ -26,4 +34,17 @@ export interface SkillBackup {
   createdAt: string
 }
 
-export type SkillSourceType = 'mock' | 'claude-global' | 'claude-project' | 'codex-global' | 'codex-project' | 'custom'
+export type SkillScope = 'user' | 'project' | 'system'
+
+export type SkillSourceType =
+  | 'mock'
+  | 'claude-global'
+  | 'claude-project'
+  | 'codex-global'
+  | 'codex-project'
+  | 'codex-system'
+  | 'agents-global'
+  | 'agents-project'
+  | 'codex-plugin'
+  | 'claude-plugin'
+  | 'custom'
