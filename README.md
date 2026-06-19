@@ -10,7 +10,10 @@ Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Code
 - 从 `~/.codex/config.toml` 读取 Codex 插件启用状态，并按插件 manifest 扫描当前版本声明的 skill
 - 从 Claude `installed_plugins.json` 和 `settings.json` 读取插件安装与启用状态，并排除其他 Agent 的插件副本
 - 使用 YAML 解析完整 frontmatter，支持多行 description
-- 展示真实来源、插件版本、作用域、配置状态、文件数和 token 粗略估算
+- 使用 GPT-5 对应的 `o200k_base` tokenizer 统计 Codex `SKILL.md`；Claude 使用同一编码作为跨平台代理口径
+- 分开展示常驻索引估算、`SKILL.md` 基础成本、直接提及文本的潜在引用成本和潜在上限
+- 使用 Markdown AST 解析链接与反引号路径，排除自引用、未引用文件、二进制、敏感文件和目录越界
+- 展示真实来源、插件版本、作用域、配置状态、文件数和 token 成本
 - 标记跨平台或跨目录的同名 skill，并支持按名称、插件、来源和路径筛选
 - 右侧用 Monaco Editor 查看当前选中 skill 的 `SKILL.md`
 - 用户和项目目录中的 skill 可编辑；系统与插件管理的 skill 由前后端共同限制为只读
@@ -60,7 +63,6 @@ npm run build
 
 - 将列表接口与 `SKILL.md` 内容接口拆开，降低大型 inventory 的首屏载荷
 - 支持自定义扫描目录
-- 接入 tokenizer 估算真实 token 成本
 - 支持从备份恢复 `SKILL.md`
 - 将日志统计持久化到 SQLite，支持时间趋势和更长周期
 - 增加 profile 管理和模板生成器

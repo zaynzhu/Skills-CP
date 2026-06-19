@@ -20,6 +20,7 @@ export interface Skill {
   scope?: SkillScope
   projectPath?: string
   duplicateCount?: number
+  tokenCost?: SkillTokenCost
 }
 
 export interface TriggerMatch {
@@ -51,6 +52,23 @@ export interface SkillUsageSummary {
   unmatchedInvocations: number
   scannedAt: string
   periodStart: string
+}
+
+export interface SkillReferenceTokenCost {
+  relativePath: string
+  tokenCount: number
+}
+
+export interface SkillTokenCost {
+  tokenizer: 'o200k_base'
+  tokenizerMode: 'native' | 'proxy'
+  indexTokenCount: number
+  skillTokenCount: number
+  referenceTokenCount: number
+  potentialTokenCount: number
+  referencedFileCount: number
+  skippedReferenceCount: number
+  referenceFiles: SkillReferenceTokenCost[]
 }
 
 export type SkillScope = 'user' | 'project' | 'system'

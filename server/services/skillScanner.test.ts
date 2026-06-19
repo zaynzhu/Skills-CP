@@ -157,4 +157,24 @@ description: |
 
     expect(skills.map((skill) => skill.duplicateCount)).toEqual([2, 2])
   })
+
+  it('轻量扫描跳过 tokenizer 和引用文件分析', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-light-scan-'))
+    const skillDir = join(rootDir, 'light-skill')
+    await mkdir(skillDir)
+    await writeFile(join(skillDir, 'SKILL.md'), '---\nname: light-skill\n---\n')
+
+    const skills = await scanSkillDirectories([
+      {
+        path: rootDir,
+        sourceType: 'codex-global',
+        label: 'Codex 全局'
+      }
+    ], { includeTokenCost: false })
+
+    expect(skills[0]).toMatchObject({
+      tokenCount: 0,
+      tokenCost: undefined
+    })
+  })
 })

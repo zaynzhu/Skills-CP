@@ -187,6 +187,12 @@ function getAvailabilityLabel(skill: Skill): string {
   return skill.enabled ? '目录已生效' : '目录未生效'
 }
 
+function getTokenizerLabel(skill: Skill): string {
+  return skill.tokenCost?.tokenizerMode === 'native'
+    ? 'GPT-5 · o200k 原生计数'
+    : 'o200k 统一估算'
+}
+
 function selectSkill(skillId: string) {
   pendingPluginEnabled.value = null
   selectedSkillId.value = skillId
@@ -479,7 +485,7 @@ onBeforeUnmount(() => {
       <aside class="skill-list" aria-label="Skill 列表">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow">真实来源 · 按 token 估算降序</p>
+            <p class="eyebrow">真实来源 · 按 SKILL.md token 降序</p>
             <h2>Skills</h2>
           </div>
           <div class="list-summary">
@@ -553,7 +559,7 @@ onBeforeUnmount(() => {
 
           <span class="skill-meta-row">
             <span class="type-tag" :class="skill.type">{{ getTypeLabel(skill.type) }}</span>
-            <span>{{ formatTokenCount(skill.tokenCount) }} tokens</span>
+            <span>SKILL {{ formatTokenCount(skill.tokenCount) }} tokens</span>
           </span>
 
           <span class="skill-meta-row muted-row">
@@ -634,7 +640,7 @@ onBeforeUnmount(() => {
 
         <div class="info-strip">
           <span>{{ getTypeLabel(selectedSkill.type) }}</span>
-          <span>{{ formatTokenCount(selectedSkill.tokenCount) }} tokens</span>
+          <span>SKILL {{ formatTokenCount(selectedSkill.tokenCount) }} tokens</span>
           <span>{{ selectedSkill.fileCount }} 个文件</span>
           <span>{{ getAvailabilityLabel(selectedSkill) }}</span>
           <span v-if="selectedSkill.sourcePath">{{ getSourceLabel(selectedSkill) }}</span>
@@ -649,6 +655,60 @@ onBeforeUnmount(() => {
             最近 {{ formatUsageDate(selectedSkillUsage.lastUsedAt) }}
           </span>
         </div>
+
+        <section v-if="selectedSkill.tokenCost" class="token-breakdown" aria-label="Token 成本">
+          <div class="token-heading">
+            <div>
+              <p class="eyebrow">Token 成本分解</p>
+              <h3>{{ getTokenizerLabel(selectedSkill) }}</h3>
+            </div>
+            <span class="token-mode" :class="selectedSkill.tokenCost.tokenizerMode">
+              {{ selectedSkill.tokenCost.tokenizerMode === 'native' ? '原生口径' : '代理口径' }}
+            </span>
+          </div>
+
+          <div class="token-metrics">
+            <div>
+              <span>常驻索引估算</span>
+              <strong>{{ formatTokenCount(selectedSkill.tokenCost.indexTokenCount) }}</strong>
+            </div>
+            <div>
+              <span>SKILL.md</span>
+              <strong>{{ formatTokenCount(selectedSkill.tokenCost.skillTokenCount) }}</strong>
+            </div>
+            <div>
+              <span>潜在引用</span>
+              <strong>{{ formatTokenCount(selectedSkill.tokenCost.referenceTokenCount) }}</strong>
+            </div>
+            <div>
+              <span>潜在上限</span>
+              <strong>{{ formatTokenCount(selectedSkill.tokenCost.potentialTokenCount) }}</strong>
+            </div>
+          </div>
+
+          <details
+            v-if="selectedSkill.tokenCost.referenceFiles.length"
+            class="token-references"
+          >
+            <summary>
+              查看 {{ selectedSkill.tokenCost.referencedFileCount }} 个直接提及的文本文件
+            </summary>
+            <div class="token-reference-list">
+              <div
+                v-for="reference in selectedSkill.tokenCost.referenceFiles"
+                :key="reference.relativePath"
+                class="token-reference-row"
+              >
+                <span>{{ reference.relativePath }}</span>
+                <strong>{{ formatTokenCount(reference.tokenCount) }} tokens</strong>
+              </div>
+            </div>
+          </details>
+
+          <p v-if="selectedSkill.tokenCost.skippedReferenceCount" class="token-skipped">
+            已跳过 {{ selectedSkill.tokenCost.skippedReferenceCount }} 个敏感、越界、不存在、过大或非文本引用
+          </p>
+        </section>
 
         <div v-if="pendingPluginEnabled !== null" class="plugin-confirmation" role="alert">
           <div>

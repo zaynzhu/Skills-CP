@@ -42,7 +42,7 @@ app.get('/api/skills', async (_request, response) => {
 app.get('/api/usage/skills', async (_request, response) => {
   try {
     const directories = await discoverSkillDirectories(process.cwd())
-    const skills = await scanSkillDirectories(directories)
+    const skills = await scanSkillDirectories(directories, { includeTokenCost: false })
     const usage = await scanSkillUsage()
     const stats = buildSkillUsageStats(skills, usage.events)
     const matchedInvocations = Object.values(stats).reduce((total, item) => {
