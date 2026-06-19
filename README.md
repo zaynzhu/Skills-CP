@@ -14,6 +14,8 @@ Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Code
 - 标记跨平台或跨目录的同名 skill，并支持按名称、插件、来源和路径筛选
 - 右侧用 Monaco Editor 查看当前选中 skill 的 `SKILL.md`
 - 用户和项目目录中的 skill 可编辑；系统与插件管理的 skill 由前后端共同限制为只读
+- Claude 与 Codex 插件支持真实启用/禁用，修改前自动备份对应配置文件
+- 插件状态操作会提示受影响的 skill 数量，并明确说明新会话生效
 - 保存可编辑 skill 前自动生成 `SKILL.md.bak-时间戳` 备份
 - 编辑器下方展示当前 skill 的备份历史，按时间从新到旧排列
 - 备份文件不计入 skill 文件数
@@ -37,6 +39,9 @@ npm run dev
 curl http://127.0.0.1:22001/api/health
 curl http://127.0.0.1:22001/api/skills
 curl --get --data-urlencode "sourcePath=/完整路径/skill-name" http://127.0.0.1:22001/api/skills/backups
+curl -X PATCH http://127.0.0.1:22001/api/plugins/enabled \
+  -H 'Content-Type: application/json' \
+  -d '{"platform":"codex","pluginId":"插件名@市场名","enabled":false}'
 ```
 
 ## 验证
@@ -48,7 +53,6 @@ npm run build
 
 ## 后续规划
 
-- 通过 Claude / Codex 的真实配置实现插件启用和禁用
 - 将列表接口与 `SKILL.md` 内容接口拆开，降低大型 inventory 的首屏载荷
 - 支持自定义扫描目录
 - 接入 tokenizer 估算真实 token 成本

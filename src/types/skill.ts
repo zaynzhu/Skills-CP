@@ -36,6 +36,8 @@ export interface SkillBackup {
 
 export type SkillScope = 'user' | 'project' | 'system'
 
+export type PluginPlatform = 'claude' | 'codex'
+
 export type SkillSourceType =
   | 'mock'
   | 'claude-global'

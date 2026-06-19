@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { LockKeyhole, Save, Search } from '@lucide/vue'
+import { LockKeyhole, Power, Save, Search } from '@lucide/vue'
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
 import {
   loadSkillBackupsFromApi,
   loadSkillsFromApi,
-  saveSkillContentToApi
+  saveSkillContentToApi,
+  setPluginEnabledFromApi
 } from './services/skillsApi'
-import type { Skill, SkillBackup, SkillType, TriggerMatch } from './types/skill'
+import type { PluginPlatform, Skill, SkillBackup, SkillType, TriggerMatch } from './types/skill'
 import { findTriggeredSkills } from './utils/triggerMatcher'
 
 const HIGH_COST_THRESHOLD = 4500
@@ -23,6 +24,8 @@ const inventoryQuery = ref('')
 const triggerMatches = ref<TriggerMatch[]>([])
 const saveNotice = ref('')
 const isSaving = ref(false)
+const isUpdatingPlugin = ref(false)
+const pendingPluginEnabled = ref<boolean | null>(null)
 const skillBackups = ref<SkillBackup[]>([])
 const isLoadingBackups = ref(false)
 const backupMessage = ref('')
@@ -83,6 +86,30 @@ const hasUnsavedChanges = computed(() => {
   return Boolean(selectedSkill.value && draftContent.value !== selectedSkill.value.content)
 })
 
+const selectedPluginPlatform = computed<PluginPlatform | null>(() => {
+  if (selectedSkill.value?.sourceType === 'claude-plugin') {
+    return 'claude'
+  }
+
+  if (selectedSkill.value?.sourceType === 'codex-plugin') {
+    return 'codex'
+  }
+
+  return null
+})
+
+const selectedPluginSkillCount = computed(() => {
+  const skill = selectedSkill.value
+
+  if (!skill?.pluginId) {
+    return 0
+  }
+
+  return skills.value.filter((currentSkill) => {
+    return currentSkill.pluginId === skill.pluginId && currentSkill.sourceType === skill.sourceType
+  }).length
+})
+
 function getTypeLabel(type: SkillType): string {
   return type === 'model' ? '模型可调用' : '用户可调用'
 }
@@ -124,6 +151,7 @@ function getAvailabilityLabel(skill: Skill): string {
 }
 
 function selectSkill(skillId: string) {
+  pendingPluginEnabled.value = null
   selectedSkillId.value = skillId
 }
 
@@ -160,6 +188,45 @@ async function saveCurrentSkill() {
     showSaveNotice('保存失败')
   } finally {
     isSaving.value = false
+  }
+}
+
+function requestPluginToggle() {
+  const skill = selectedSkill.value
+
+  if (!skill?.pluginId || !selectedPluginPlatform.value) {
+    return
+  }
+
+  pendingPluginEnabled.value = !skill.enabled
+}
+
+function cancelPluginToggle() {
+  pendingPluginEnabled.value = null
+}
+
+async function confirmPluginToggle() {
+  const skill = selectedSkill.value
+  const platform = selectedPluginPlatform.value
+  const targetEnabled = pendingPluginEnabled.value
+
+  if (!skill?.pluginId || !platform || targetEnabled === null) {
+    return
+  }
+
+  isUpdatingPlugin.value = true
+
+  try {
+    const result = await setPluginEnabledFromApi(platform, skill.pluginId, targetEnabled)
+    await loadSkillData()
+    showSaveNotice(result.changed
+      ? `插件已${targetEnabled ? '启用' : '禁用'}，配置已备份，新会话生效`
+      : `插件已经是${targetEnabled ? '启用' : '禁用'}状态`)
+    pendingPluginEnabled.value = null
+  } catch (error) {
+    showSaveNotice(error instanceof Error ? error.message : '插件状态修改失败')
+  } finally {
+    isUpdatingPlugin.value = false
   }
 }
 
@@ -261,6 +328,7 @@ function createEditor() {
 async function loadSkillData() {
   try {
     const loadedSkills = await loadSkillsFromApi()
+    const currentSelectedId = selectedSkillId.value
 
     if (loadedSkills.length === 0) {
       skills.value = []
@@ -271,7 +339,9 @@ async function loadSkillData() {
     }
 
     skills.value = loadedSkills
-    selectedSkillId.value = sortedSkills.value[0]?.id ?? ''
+    selectedSkillId.value = loadedSkills.some((skill) => skill.id === currentSelectedId)
+      ? currentSelectedId
+      : sortedSkills.value[0]?.id ?? ''
     triggerMatches.value = []
     dataSourceMode.value = 'local'
     dataSourceMessage.value = `真实记录 ${loadedSkills.length} · 启用 ${loadedSkills.filter((skill) => skill.enabled).length}`
@@ -434,7 +504,18 @@ onBeforeUnmount(() => {
           <div class="detail-actions">
             <span v-if="saveNotice" class="save-notice">{{ saveNotice }}</span>
             <button
-              v-if="selectedSkill.editable !== false"
+              v-if="selectedPluginPlatform"
+              class="secondary-button plugin-toggle-button"
+              :class="{ enable: !selectedSkill.enabled }"
+              type="button"
+              :disabled="isUpdatingPlugin"
+              @click="requestPluginToggle"
+            >
+              <Power :size="16" />
+              {{ selectedSkill.enabled ? '禁用插件' : '启用插件' }}
+            </button>
+            <button
+              v-else-if="selectedSkill.editable !== false"
               class="secondary-button"
               type="button"
               :disabled="!hasUnsavedChanges || isSaving"
@@ -461,6 +542,37 @@ onBeforeUnmount(() => {
           <span v-if="(selectedSkill.duplicateCount ?? 1) > 1">
             同名来源 {{ selectedSkill.duplicateCount }} 个
           </span>
+        </div>
+
+        <div v-if="pendingPluginEnabled !== null" class="plugin-confirmation" role="alert">
+          <div>
+            <strong>
+              确认{{ pendingPluginEnabled ? '启用' : '禁用' }} {{ selectedSkill.pluginId }}
+            </strong>
+            <p>
+              将影响当前来源的 {{ selectedPluginSkillCount }} 个 skill。修改前自动备份配置，新会话生效。
+            </p>
+          </div>
+          <div class="plugin-confirmation-actions">
+            <button
+              class="secondary-button"
+              type="button"
+              :disabled="isUpdatingPlugin"
+              @click="cancelPluginToggle"
+            >
+              取消
+            </button>
+            <button
+              class="danger-button"
+              :class="{ enable: pendingPluginEnabled }"
+              type="button"
+              :disabled="isUpdatingPlugin"
+              @click="confirmPluginToggle"
+            >
+              <Power :size="16" />
+              {{ isUpdatingPlugin ? '写入配置中' : `确认${pendingPluginEnabled ? '启用' : '禁用'}` }}
+            </button>
+          </div>
         </div>
 
         <div

@@ -1,4 +1,4 @@
-import type { Skill, SkillBackup } from '../types/skill'
+import type { PluginPlatform, Skill, SkillBackup } from '../types/skill'
 
 interface SkillsApiResponse {
   skills: Skill[]
@@ -57,4 +57,38 @@ export async function saveSkillContentToApi(sourcePath: string, content: string)
   }
 
   return await response.json() as SaveSkillContentResult
+}
+
+export interface PluginSettingsResult {
+  platform: PluginPlatform
+  pluginId: string
+  enabled: boolean
+  changed: boolean
+  configPath: string
+  backupPath: string | null
+}
+
+export async function setPluginEnabledFromApi(
+  platform: PluginPlatform,
+  pluginId: string,
+  enabled: boolean
+): Promise<PluginSettingsResult> {
+  const response = await fetch('/api/plugins/enabled', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      platform,
+      pluginId,
+      enabled
+    })
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { message?: string } | null
+    throw new Error(data?.message ?? `修改插件状态失败：${response.status}`)
+  }
+
+  return await response.json() as PluginSettingsResult
 }

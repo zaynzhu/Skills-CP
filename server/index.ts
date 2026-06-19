@@ -4,6 +4,7 @@ import { listSkillBackups } from './services/skillBackups'
 import { discoverSkillDirectories, isSkillPathEditable } from './services/skillInventory'
 import { scanSkillDirectories } from './services/skillScanner'
 import { writeSkillContent } from './services/skillWriter'
+import { PluginSettingsError, setPluginEnabled } from './services/pluginSettings'
 
 const HOST = '127.0.0.1'
 const PORT = 22001
@@ -97,6 +98,47 @@ app.put('/api/skills/content', async (request, response) => {
     console.error('保存 skill 失败', error)
     response.status(500).json({
       message: error instanceof Error ? error.message : '保存 skill 失败'
+    })
+  }
+})
+
+app.patch('/api/plugins/enabled', async (request, response) => {
+  try {
+    const { platform, pluginId, enabled } = request.body as {
+      platform?: string
+      pluginId?: string
+      enabled?: boolean
+    }
+
+    if (
+      (platform !== 'claude' && platform !== 'codex') ||
+      typeof pluginId !== 'string' ||
+      !pluginId ||
+      typeof enabled !== 'boolean'
+    ) {
+      response.status(400).json({
+        message: '缺少有效的 platform、pluginId 或 enabled'
+      })
+      return
+    }
+
+    const result = await setPluginEnabled({
+      platform,
+      pluginId,
+      enabled
+    })
+
+    response.json(result)
+  } catch (error) {
+    console.error('修改插件状态失败', error)
+
+    if (error instanceof PluginSettingsError) {
+      response.status(error.statusCode).json({ message: error.message })
+      return
+    }
+
+    response.status(500).json({
+      message: '修改插件状态失败'
     })
   }
 })
