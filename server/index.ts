@@ -1,5 +1,11 @@
 import cors from 'cors'
 import express from 'express'
+import {
+  addCustomSkillDirectory,
+  CustomSkillDirectoryError,
+  listCustomSkillDirectories,
+  removeCustomSkillDirectory
+} from './services/customSkillDirectories'
 import { restoreSkillBackup, SkillBackupRestoreError } from './services/skillBackupRestore'
 import { listSkillBackups } from './services/skillBackups'
 import { discoverSkillDirectories, isSkillPathEditable } from './services/skillInventory'
@@ -62,6 +68,73 @@ app.get('/api/usage/skills', async (_request, response) => {
     console.error('读取 skill 使用统计失败', error)
     response.status(500).json({
       message: '读取 skill 使用统计失败'
+    })
+  }
+})
+
+app.get('/api/settings/skill-directories', async (_request, response) => {
+  try {
+    const directories = await listCustomSkillDirectories()
+    response.json({ directories })
+  } catch (error) {
+    console.error('读取自定义 skill 目录失败', error)
+    response.status(500).json({
+      message: error instanceof Error ? error.message : '读取自定义 skill 目录失败'
+    })
+  }
+})
+
+app.post('/api/settings/skill-directories', async (request, response) => {
+  try {
+    const directoryPath = request.body?.path
+
+    if (typeof directoryPath !== 'string' || !directoryPath.trim()) {
+      response.status(400).json({ message: '缺少有效的目录路径' })
+      return
+    }
+
+    const directories = await discoverSkillDirectories(process.cwd())
+    const result = await addCustomSkillDirectory({
+      directoryPath,
+      reservedPaths: directories.map((directory) => directory.path)
+    })
+
+    response.status(201).json(result)
+  } catch (error) {
+    console.error('添加自定义 skill 目录失败', error)
+
+    if (error instanceof CustomSkillDirectoryError) {
+      response.status(error.statusCode).json({ message: error.message })
+      return
+    }
+
+    response.status(500).json({
+      message: error instanceof Error ? error.message : '添加自定义 skill 目录失败'
+    })
+  }
+})
+
+app.delete('/api/settings/skill-directories', async (request, response) => {
+  try {
+    const directoryPath = request.body?.path
+
+    if (typeof directoryPath !== 'string' || !directoryPath.trim()) {
+      response.status(400).json({ message: '缺少有效的目录路径' })
+      return
+    }
+
+    const result = await removeCustomSkillDirectory({ directoryPath })
+    response.json(result)
+  } catch (error) {
+    console.error('移除自定义 skill 目录失败', error)
+
+    if (error instanceof CustomSkillDirectoryError) {
+      response.status(error.statusCode).json({ message: error.message })
+      return
+    }
+
+    response.status(500).json({
+      message: error instanceof Error ? error.message : '移除自定义 skill 目录失败'
     })
   }
 })

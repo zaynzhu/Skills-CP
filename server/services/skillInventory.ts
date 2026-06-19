@@ -3,6 +3,8 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { parse as parseToml } from 'smol-toml'
 import { getDefaultSkillDirectories, type SkillDirectoryConfig } from '../config/skillDirs'
+import { arePathsOverlapping, normalizePathForComparison } from '../utils/pathGuard'
+import { listCustomSkillDirectories } from './customSkillDirectories'
 
 interface CodexPluginConfig {
   enabled?: boolean
@@ -37,15 +39,47 @@ export async function discoverSkillDirectories(
   homeDir = homedir()
 ): Promise<SkillDirectoryConfig[]> {
   const directDirectories = getDefaultSkillDirectories(projectRoot, homeDir)
-  const [codexPluginDirectories, claudePluginDirectories] = await Promise.all([
+  const [codexPluginDirectories, claudePluginDirectories, customDirectories] = await Promise.all([
     discoverCodexPluginDirectories(homeDir),
-    discoverClaudePluginDirectories(projectRoot, homeDir)
+    discoverClaudePluginDirectories(projectRoot, homeDir),
+    listCustomSkillDirectories(homeDir)
   ])
-
-  return [
+  const reservedDirectories = [
     ...directDirectories,
     ...codexPluginDirectories,
     ...claudePluginDirectories
+  ]
+  const normalizedReservedPaths = await Promise.all(
+    reservedDirectories.map((directory) => normalizePathForComparison(directory.path))
+  )
+  const customDirectoryConfigs = await Promise.all(customDirectories.map(async (directory) => {
+    const normalizedPath = await normalizePathForComparison(directory.path)
+    const overlapsReservedPath = normalizedReservedPaths.some((reservedPath) => {
+      return arePathsOverlapping(normalizedPath, reservedPath)
+    })
+
+    if (overlapsReservedPath) {
+      return null
+    }
+
+    return {
+      path: normalizedPath,
+      sourceType: 'custom' as const,
+      sourceId: `custom:${normalizedPath}`,
+      label: `自定义 · ${directory.label}`,
+      enabled: true,
+      editable: true,
+      managed: false,
+      scope: 'user' as const
+    }
+  }))
+  const activeCustomDirectories = customDirectoryConfigs.filter(
+    (directory): directory is NonNullable<typeof directory> => directory !== null
+  )
+
+  return [
+    ...reservedDirectories,
+    ...activeCustomDirectories
   ]
 }
 

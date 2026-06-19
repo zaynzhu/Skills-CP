@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -111,5 +111,50 @@ enabled = true
     expect(isSkillPathEditable(join(homeDir, '.codex', 'skills', '.system', 'imagegen'), directories)).toBe(false)
     expect(isSkillPathEditable(join(codexPluginPath, 'skills', 'formatter'), directories)).toBe(false)
     expect(directories.some((directory) => directory.path.includes('foreign-skill'))).toBe(false)
+  })
+
+  it('合并用户配置的自定义 skill 目录', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-home-'))
+    const projectRoot = join(homeDir, 'project')
+    const customRoot = join(homeDir, 'custom-skills')
+    await mkdir(join(homeDir, '.skills-cp'), { recursive: true })
+    await mkdir(customRoot)
+    await mkdir(projectRoot)
+    await writeFile(
+      join(homeDir, '.skills-cp', 'config.json'),
+      JSON.stringify({ customSkillDirectories: [customRoot] })
+    )
+
+    const directories = await discoverSkillDirectories(projectRoot, homeDir)
+    const normalizedCustomRoot = await realpath(customRoot)
+
+    expect(directories).toContainEqual({
+      path: normalizedCustomRoot,
+      sourceType: 'custom',
+      sourceId: `custom:${normalizedCustomRoot}`,
+      label: '自定义 · custom-skills',
+      enabled: true,
+      editable: true,
+      managed: false,
+      scope: 'user'
+    })
+    expect(isSkillPathEditable(join(normalizedCustomRoot, 'demo-skill'), directories)).toBe(true)
+  })
+
+  it('忽略与受管理来源重叠的手工自定义配置', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-home-'))
+    const projectRoot = join(homeDir, 'project')
+    const overlappingRoot = join(homeDir, '.codex')
+    await mkdir(join(homeDir, '.skills-cp'), { recursive: true })
+    await mkdir(overlappingRoot)
+    await mkdir(projectRoot)
+    await writeFile(
+      join(homeDir, '.skills-cp', 'config.json'),
+      JSON.stringify({ customSkillDirectories: [overlappingRoot] })
+    )
+
+    const directories = await discoverSkillDirectories(projectRoot, homeDir)
+
+    expect(directories.some((directory) => directory.sourceType === 'custom')).toBe(false)
   })
 })

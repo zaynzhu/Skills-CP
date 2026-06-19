@@ -4,6 +4,7 @@ import { LockKeyhole, Power, RotateCcw, Save, Search } from '@lucide/vue'
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
+import CustomDirectoryManager from './components/CustomDirectoryManager.vue'
 import {
   loadSkillBackupsFromApi,
   loadSkillUsageFromApi,
@@ -532,6 +533,8 @@ onBeforeUnmount(() => {
             <span class="count-badge">{{ filteredSkills.length }}/{{ sortedSkills.length }}</span>
           </div>
         </div>
+
+        <CustomDirectoryManager @changed="loadSkillData" />
 
         <label class="inventory-filter">
           <Search :size="15" />

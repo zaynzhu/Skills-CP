@@ -11,6 +11,74 @@ interface SkillsApiResponse {
   scannedAt: string
 }
 
+export interface CustomSkillDirectory {
+  path: string
+  label: string
+  available: boolean
+}
+
+export interface CustomSkillDirectoryMutationResult {
+  changed: boolean
+  directory: CustomSkillDirectory
+  configPath: string
+}
+
+interface CustomSkillDirectoriesApiResponse {
+  directories: CustomSkillDirectory[]
+}
+
+export async function loadCustomSkillDirectoriesFromApi(): Promise<CustomSkillDirectory[]> {
+  const response = await fetch('/api/settings/skill-directories')
+
+  if (!response.ok) {
+    throw new Error(await readCustomDirectoryError(response, '自定义目录读取失败'))
+  }
+
+  const data = await response.json() as CustomSkillDirectoriesApiResponse
+  return data.directories
+}
+
+export async function addCustomSkillDirectoryFromApi(
+  path: string
+): Promise<CustomSkillDirectoryMutationResult> {
+  const response = await fetch('/api/settings/skill-directories', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ path })
+  })
+
+  if (!response.ok) {
+    throw new Error(await readCustomDirectoryError(response, '添加目录失败'))
+  }
+
+  return await response.json() as CustomSkillDirectoryMutationResult
+}
+
+export async function removeCustomSkillDirectoryFromApi(
+  path: string
+): Promise<CustomSkillDirectoryMutationResult> {
+  const response = await fetch('/api/settings/skill-directories', {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ path })
+  })
+
+  if (!response.ok) {
+    throw new Error(await readCustomDirectoryError(response, '移除目录失败'))
+  }
+
+  return await response.json() as CustomSkillDirectoryMutationResult
+}
+
+async function readCustomDirectoryError(response: Response, fallback: string): Promise<string> {
+  const data = await response.json().catch(() => null) as { message?: string } | null
+  return data?.message ?? `${fallback}：${response.status}`
+}
+
 export async function loadSkillsFromApi(): Promise<Skill[]> {
   const response = await fetch('/api/skills')
 

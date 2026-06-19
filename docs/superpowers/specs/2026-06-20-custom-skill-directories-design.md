@@ -38,9 +38,9 @@ interface CustomSkillDirectory {
 
 ## 后端
 
-新增 `customSkillDirectories` 服务，负责读取、校验和原子写入配置。添加目录时必须满足：路径为绝对路径、真实存在、类型为目录、未重复、未与内置或插件扫描根目录重复。符号链接会解析为真实路径后保存，避免同一路径以多个别名重复加入。
+新增 `customSkillDirectories` 服务，负责读取、校验和原子写入配置。添加目录时必须满足：路径为绝对路径、真实存在、类型为目录、未重复、不与内置或插件扫描根目录存在父子重叠。符号链接会解析为真实路径后保存，避免同一路径以多个别名重复加入。
 
-新增三个接口：
+即使用户手工修改配置，目录发现阶段也会再次过滤与受管理来源重叠的路径。新增三个接口：
 
 - `GET /api/settings/skill-directories`：读取自定义目录列表。
 - `POST /api/settings/skill-directories`：添加 `{ path }`。
@@ -66,4 +66,3 @@ interface CustomSkillDirectory {
 - inventory 测试确认自定义目录被合并且保持可编辑。
 - 使用临时目录通过真实 API 添加、扫描、移除，确认磁盘 skill 文件仍存在。
 - 在桌面和 `390px` 视口验证展开、添加、确认移除和无横向溢出。
-

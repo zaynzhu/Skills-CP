@@ -2,11 +2,14 @@
 
 Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Codex skills。
 
-当前阶段已经接入真实 skill inventory、真实保存、备份历史与恢复 API。页面数据来自本机目录与插件配置，读取失败时明确报错，不再回退 mock 数据。
+当前阶段已经接入真实 skill inventory、自定义扫描目录、真实保存、备份历史与恢复 API。页面数据来自本机目录与插件配置，读取失败时明确报错，不再回退 mock 数据。
 
 ## 当前功能
 
 - 扫描 Claude、Codex、Agents 的全局与当前项目 skill 目录
+- 从页面添加或移除任意本地 skill 扫描目录，配置原子写入 `~/.skills-cp/config.json`
+- 自定义目录支持单个 skill 根目录或多 skill 集合目录；移除配置不会删除真实文件
+- 拒绝与系统、内置或插件管理目录存在父子重叠的自定义来源，避免绕过只读边界
 - 从 `~/.codex/config.toml` 读取 Codex 插件启用状态，并按插件 manifest 扫描当前版本声明的 skill
 - 从 Claude `installed_plugins.json` 和 `settings.json` 读取插件安装与启用状态，并排除其他 Agent 的插件副本
 - 使用 YAML 解析完整 frontmatter，支持多行 description
@@ -48,6 +51,13 @@ npm run dev
 curl http://127.0.0.1:22001/api/health
 curl http://127.0.0.1:22001/api/skills
 curl http://127.0.0.1:22001/api/usage/skills
+curl http://127.0.0.1:22001/api/settings/skill-directories
+curl -X POST http://127.0.0.1:22001/api/settings/skill-directories \
+  -H 'Content-Type: application/json' \
+  -d '{"path":"/完整路径/my-skills"}'
+curl -X DELETE http://127.0.0.1:22001/api/settings/skill-directories \
+  -H 'Content-Type: application/json' \
+  -d '{"path":"/完整路径/my-skills"}'
 curl --get --data-urlencode "sourcePath=/完整路径/skill-name" http://127.0.0.1:22001/api/skills/backups
 curl -X POST http://127.0.0.1:22001/api/skills/backups/restore \
   -H 'Content-Type: application/json' \
@@ -67,6 +77,5 @@ npm run build
 ## 后续规划
 
 - 将列表接口与 `SKILL.md` 内容接口拆开，降低大型 inventory 的首屏载荷
-- 支持自定义扫描目录
 - 将日志统计持久化到 SQLite，支持时间趋势和更长周期
 - 增加 profile 管理和模板生成器

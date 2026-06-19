@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export function isPathInsideRoots(targetPath: string, allowedRoots: string[]): boolean {
   const normalizedTarget = resolve(targetPath)
@@ -21,24 +21,39 @@ export async function resolvePathInsideRoots(
   allowedRoots: string[]
 ): Promise<string | null> {
   const normalizedTarget = await realpath(resolve(targetPath))
-  const normalizedRoots = await Promise.all(allowedRoots.map(resolveRootPath))
+  const normalizedRoots = await Promise.all(allowedRoots.map(normalizePathForComparison))
 
   return isPathInsideRoots(normalizedTarget, normalizedRoots)
     ? normalizedTarget
     : null
 }
 
-async function resolveRootPath(rootPath: string): Promise<string> {
-  const normalizedRoot = resolve(rootPath)
+export function arePathsOverlapping(leftPath: string, rightPath: string): boolean {
+  return isPathInsideRoots(leftPath, [rightPath]) || isPathInsideRoots(rightPath, [leftPath])
+}
 
-  try {
-    return await realpath(normalizedRoot)
-  } catch (error) {
-    if (isFileNotFoundError(error)) {
-      return normalizedRoot
+export async function normalizePathForComparison(path: string): Promise<string> {
+  let currentPath = resolve(path)
+  const missingSegments: string[] = []
+
+  while (true) {
+    try {
+      const existingPath = await realpath(currentPath)
+      return join(existingPath, ...missingSegments.reverse())
+    } catch (error) {
+      if (!isFileNotFoundError(error)) {
+        throw error
+      }
+
+      const parentPath = dirname(currentPath)
+
+      if (parentPath === currentPath) {
+        return resolve(path)
+      }
+
+      missingSegments.push(basename(currentPath))
+      currentPath = parentPath
     }
-
-    throw error
   }
 }
 
