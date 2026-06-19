@@ -1,4 +1,4 @@
-import type { Skill } from '../types/skill'
+import type { Skill, SkillBackup } from '../types/skill'
 
 interface SkillsApiResponse {
   skills: Skill[]
@@ -15,6 +15,23 @@ export async function loadSkillsFromApi(): Promise<Skill[]> {
   const data = await response.json() as SkillsApiResponse
 
   return data.skills
+}
+
+interface SkillBackupsApiResponse {
+  backups: SkillBackup[]
+}
+
+export async function loadSkillBackupsFromApi(sourcePath: string): Promise<SkillBackup[]> {
+  const searchParams = new URLSearchParams({ sourcePath })
+  const response = await fetch(`/api/skills/backups?${searchParams.toString()}`)
+
+  if (!response.ok) {
+    throw new Error(`读取 skill 备份失败：${response.status}`)
+  }
+
+  const data = await response.json() as SkillBackupsApiResponse
+
+  return data.backups
 }
 
 export interface SaveSkillContentResult {

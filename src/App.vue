@@ -5,8 +5,12 @@ import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
 import { mockSkills } from './data/mockSkills'
-import { loadSkillsFromApi, saveSkillContentToApi } from './services/skillsApi'
-import type { Skill, SkillType, TriggerMatch } from './types/skill'
+import {
+  loadSkillBackupsFromApi,
+  loadSkillsFromApi,
+  saveSkillContentToApi
+} from './services/skillsApi'
+import type { Skill, SkillBackup, SkillType, TriggerMatch } from './types/skill'
 import { findTriggeredSkills } from './utils/triggerMatcher'
 
 const HIGH_COST_THRESHOLD = 4500
@@ -19,11 +23,15 @@ const triggerMessage = ref('')
 const triggerMatches = ref<TriggerMatch[]>([])
 const saveNotice = ref('')
 const isSaving = ref(false)
+const skillBackups = ref<SkillBackup[]>([])
+const isLoadingBackups = ref(false)
+const backupMessage = ref('')
 const dataSourceMessage = ref('正在扫描本地 skills')
 const dataSourceMode = ref<'loading' | 'local' | 'mock'>('loading')
 const editorElement = ref<HTMLElement | null>(null)
 const editorInstance = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(null)
 let saveNoticeTimer = 0
+let backupRequestId = 0
 
 const sortedSkills = computed(() => {
   return [...skills.value].sort((leftSkill, rightSkill) => rightSkill.tokenCount - leftSkill.tokenCount)
@@ -51,6 +59,14 @@ function getTypeLabel(type: SkillType): string {
 
 function formatTokenCount(tokenCount: number): string {
   return tokenCount.toLocaleString('en-US')
+}
+
+function formatFileSize(size: number): string {
+  if (size < 1024) {
+    return `${size} B`
+  }
+
+  return `${(size / 1024).toFixed(1)} KB`
 }
 
 function getSourceLabel(skill: Skill): string {
@@ -100,6 +116,7 @@ async function saveCurrentSkill() {
     if (skill.sourcePath) {
       const result = await saveSkillContentToApi(skill.sourcePath, draftContent.value)
       skill.updatedAt = result.updatedAt
+      await loadSkillBackups(skill)
       showSaveNotice('已保存并备份')
     } else {
       skill.updatedAt = formatCurrentDate()
@@ -111,6 +128,39 @@ async function saveCurrentSkill() {
     showSaveNotice('保存失败')
   } finally {
     isSaving.value = false
+  }
+}
+
+async function loadSkillBackups(skill: Skill) {
+  if (skill.id !== selectedSkillId.value) {
+    return
+  }
+
+  const requestId = ++backupRequestId
+  skillBackups.value = []
+  backupMessage.value = ''
+
+  if (!skill.sourcePath) {
+    isLoadingBackups.value = false
+    return
+  }
+
+  isLoadingBackups.value = true
+
+  try {
+    const backups = await loadSkillBackupsFromApi(skill.sourcePath)
+
+    if (requestId === backupRequestId && skill.id === selectedSkillId.value) {
+      skillBackups.value = backups
+    }
+  } catch {
+    if (requestId === backupRequestId && skill.id === selectedSkillId.value) {
+      backupMessage.value = '备份历史读取失败'
+    }
+  } finally {
+    if (requestId === backupRequestId && skill.id === selectedSkillId.value) {
+      isLoadingBackups.value = false
+    }
   }
 }
 
@@ -208,6 +258,8 @@ watch(selectedSkill, async (skill) => {
   if (editorInstance.value && editorInstance.value.getValue() !== skill.content) {
     editorInstance.value.setValue(skill.content)
   }
+
+  void loadSkillBackups(skill)
 }, { immediate: true })
 
 onMounted(() => {
@@ -343,6 +395,33 @@ onBeforeUnmount(() => {
         </div>
 
         <div ref="editorElement" class="editor-shell" />
+
+        <section class="backup-history" aria-label="备份历史">
+          <div class="panel-heading compact">
+            <div>
+              <p class="eyebrow">SKILL.md 备份</p>
+              <h2>Versions</h2>
+            </div>
+            <span class="count-badge">{{ skillBackups.length }}</span>
+          </div>
+
+          <p v-if="isLoadingBackups" class="backup-state">正在读取备份历史</p>
+          <p v-else-if="backupMessage" class="backup-state error">{{ backupMessage }}</p>
+
+          <div v-else-if="skillBackups.length" class="backup-list">
+            <div v-for="backup in skillBackups" :key="backup.fileName" class="backup-row">
+              <span class="backup-name">{{ backup.fileName }}</span>
+              <span class="backup-meta">
+                {{ backup.createdAt }}
+                <span>{{ formatFileSize(backup.size) }}</span>
+              </span>
+            </div>
+          </div>
+
+          <p v-else class="backup-state">
+            {{ selectedSkill.sourcePath ? '还没有备份，首次保存后会出现在这里' : 'mock 数据不读取本地备份' }}
+          </p>
+        </section>
 
         <div class="trigger-result">
           <div class="panel-heading compact">

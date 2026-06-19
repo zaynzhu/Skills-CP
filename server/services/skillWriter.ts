@@ -1,5 +1,6 @@
 import { copyFile, stat, writeFile } from 'node:fs/promises'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { isPathInsideRoots } from '../utils/pathGuard'
 
 const SKILL_FILE_NAME = 'SKILL.md'
 
@@ -18,7 +19,7 @@ export interface WriteSkillContentResult {
 export async function writeSkillContent(input: WriteSkillContentInput): Promise<WriteSkillContentResult> {
   const normalizedSkillPath = resolve(input.skillPath)
 
-  if (!isPathAllowed(normalizedSkillPath, input.allowedRoots)) {
+  if (!isPathInsideRoots(normalizedSkillPath, input.allowedRoots)) {
     throw new Error('不允许写入该 skill 路径')
   }
 
@@ -34,15 +35,6 @@ export async function writeSkillContent(input: WriteSkillContentInput): Promise<
     backupPath,
     updatedAt: formatDate(new Date())
   }
-}
-
-function isPathAllowed(skillPath: string, allowedRoots: string[]): boolean {
-  return allowedRoots.some((rootPath) => {
-    const normalizedRoot = resolve(rootPath)
-    const relativePath = relative(normalizedRoot, skillPath)
-
-    return relativePath === '' || (!relativePath.startsWith('..') && !relativePath.startsWith('/'))
-  })
 }
 
 function formatBackupStamp(date: Date): string {

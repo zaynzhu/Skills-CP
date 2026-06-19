@@ -20,4 +20,10 @@ export interface TriggerMatch {
   matchedKeywords: string[]
 }
 
+export interface SkillBackup {
+  fileName: string
+  size: number
+  createdAt: string
+}
+
 export type SkillSourceType = 'mock' | 'claude-global' | 'claude-project' | 'codex-global' | 'codex-project' | 'custom'

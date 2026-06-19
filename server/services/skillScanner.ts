@@ -130,6 +130,10 @@ async function countFiles(directoryPath: string): Promise<number> {
         return countFiles(entryPath)
       }
 
+      if (entry.name.startsWith(`${SKILL_FILE_NAME}.bak-`)) {
+        return 0
+      }
+
       return entry.isFile() ? 1 : 0
     })
   )

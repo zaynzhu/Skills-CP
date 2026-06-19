@@ -1,6 +1,7 @@
 import cors from 'cors'
 import express from 'express'
 import { getDefaultSkillDirectories } from './config/skillDirs'
+import { listSkillBackups } from './services/skillBackups'
 import { scanSkillDirectories } from './services/skillScanner'
 import { writeSkillContent } from './services/skillWriter'
 
@@ -32,6 +33,32 @@ app.get('/api/skills', async (_request, response) => {
     console.error('扫描 skills 失败', error)
     response.status(500).json({
       message: '扫描 skills 失败'
+    })
+  }
+})
+
+app.get('/api/skills/backups', async (request, response) => {
+  try {
+    const sourcePath = request.query.sourcePath
+
+    if (typeof sourcePath !== 'string' || !sourcePath) {
+      response.status(400).json({
+        message: '缺少 sourcePath'
+      })
+      return
+    }
+
+    const directories = getDefaultSkillDirectories(process.cwd())
+    const backups = await listSkillBackups({
+      skillPath: sourcePath,
+      allowedRoots: directories.map((directory) => directory.path)
+    })
+
+    response.json({ backups })
+  } catch (error) {
+    console.error('读取 skill 备份失败', error)
+    response.status(500).json({
+      message: error instanceof Error ? error.message : '读取 skill 备份失败'
     })
   }
 })

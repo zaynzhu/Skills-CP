@@ -19,6 +19,7 @@ description: 当用户分析 PDF 表格时触发。
 读取 PDF 表格和版式。
 `)
     await writeFile(join(skillDir, 'reference.md'), '额外说明')
+    await writeFile(join(skillDir, 'SKILL.md.bak-history'), '历史备份')
 
     const skills = await scanSkillDirectories([
       {
