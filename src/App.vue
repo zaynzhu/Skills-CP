@@ -5,7 +5,7 @@ import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js'
 import './monacoEnvironment'
 import { mockSkills } from './data/mockSkills'
-import { loadSkillsFromApi } from './services/skillsApi'
+import { loadSkillsFromApi, saveSkillContentToApi } from './services/skillsApi'
 import type { Skill, SkillType, TriggerMatch } from './types/skill'
 import { findTriggeredSkills } from './utils/triggerMatcher'
 
@@ -18,6 +18,7 @@ const draftContent = ref('')
 const triggerMessage = ref('')
 const triggerMatches = ref<TriggerMatch[]>([])
 const saveNotice = ref('')
+const isSaving = ref(false)
 const dataSourceMessage = ref('正在扫描本地 skills')
 const dataSourceMode = ref<'loading' | 'local' | 'mock'>('loading')
 const editorElement = ref<HTMLElement | null>(null)
@@ -86,15 +87,43 @@ function toggleSkill(skillId: string) {
   }
 }
 
-function saveCurrentSkill() {
+async function saveCurrentSkill() {
   const skill = selectedSkill.value
 
   if (!skill) {
     return
   }
 
-  skill.content = draftContent.value
-  skill.updatedAt = new Intl.DateTimeFormat('zh-CN', {
+  isSaving.value = true
+
+  try {
+    if (skill.sourcePath) {
+      const result = await saveSkillContentToApi(skill.sourcePath, draftContent.value)
+      skill.updatedAt = result.updatedAt
+      showSaveNotice('已保存并备份')
+    } else {
+      skill.updatedAt = formatCurrentDate()
+      showSaveNotice('保存成功')
+    }
+
+    skill.content = draftContent.value
+  } catch {
+    showSaveNotice('保存失败')
+  } finally {
+    isSaving.value = false
+  }
+}
+
+function showSaveNotice(message: string) {
+  saveNotice.value = message
+  window.clearTimeout(saveNoticeTimer)
+  saveNoticeTimer = window.setTimeout(() => {
+    saveNotice.value = ''
+  }, SAVE_NOTICE_DURATION)
+}
+
+function formatCurrentDate(): string {
+  return new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -102,12 +131,6 @@ function saveCurrentSkill() {
     minute: '2-digit',
     hour12: false
   }).format(new Date()).replaceAll('/', '-')
-
-  saveNotice.value = '保存成功'
-  window.clearTimeout(saveNoticeTimer)
-  saveNoticeTimer = window.setTimeout(() => {
-    saveNotice.value = ''
-  }, SAVE_NOTICE_DURATION)
 }
 
 function createEditor() {
@@ -299,9 +322,14 @@ onBeforeUnmount(() => {
           </div>
           <div class="detail-actions">
             <span v-if="saveNotice" class="save-notice">{{ saveNotice }}</span>
-            <button class="secondary-button" type="button" :disabled="!hasUnsavedChanges" @click="saveCurrentSkill">
+            <button
+              class="secondary-button"
+              type="button"
+              :disabled="!hasUnsavedChanges || isSaving"
+              @click="saveCurrentSkill"
+            >
               <Save :size="16" />
-              保存
+              {{ isSaving ? '保存中' : '保存' }}
             </button>
           </div>
         </div>

@@ -10,7 +10,7 @@ Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Code
 - 展示 skill 名称、类型、token 估算、最近修改时间、启用状态和文件数
 - 只读扫描 `~/.claude/skills`、`~/.codex/skills`、项目 `.claude/skills`、项目 `.codex/skills`
 - 右侧用 Monaco Editor 编辑当前选中 skill 的 `SKILL.md`
-- 点击保存后更新前端状态并显示保存成功
+- 点击保存后真实写入扫描到的 `SKILL.md`，写入前自动生成 `SKILL.md.bak-时间戳` 备份
 - 顶部输入用户消息后可试触发 skill
 - 关闭的 skill 不参与试触发
 - 命中的 skill 会在列表中高亮，并展示模拟触发结果
@@ -45,6 +45,6 @@ npm run build
 
 - 支持自定义扫描目录
 - 接入 tokenizer 估算真实 token 成本
-- 真实读写 `SKILL.md` 并保存前自动备份
+- 展示保存历史和备份列表
 - 解析 Claude Code / Codex 会话日志
 - 增加使用统计、profile 管理和模板生成器

@@ -2,6 +2,7 @@ import cors from 'cors'
 import express from 'express'
 import { getDefaultSkillDirectories } from './config/skillDirs'
 import { scanSkillDirectories } from './services/skillScanner'
+import { writeSkillContent } from './services/skillWriter'
 
 const HOST = '127.0.0.1'
 const PORT = 19993
@@ -9,6 +10,7 @@ const PORT = 19993
 const app = express()
 
 app.use(cors({ origin: 'http://127.0.0.1:19992' }))
+app.use(express.json({ limit: '1mb' }))
 
 app.get('/api/health', (_request, response) => {
   response.json({
@@ -30,6 +32,36 @@ app.get('/api/skills', async (_request, response) => {
     console.error('扫描 skills 失败', error)
     response.status(500).json({
       message: '扫描 skills 失败'
+    })
+  }
+})
+
+app.put('/api/skills/content', async (request, response) => {
+  try {
+    const { sourcePath, content } = request.body as {
+      sourcePath?: string
+      content?: string
+    }
+
+    if (!sourcePath || typeof content !== 'string') {
+      response.status(400).json({
+        message: '缺少 sourcePath 或 content'
+      })
+      return
+    }
+
+    const directories = getDefaultSkillDirectories(process.cwd())
+    const result = await writeSkillContent({
+      skillPath: sourcePath,
+      content,
+      allowedRoots: directories.map((directory) => directory.path)
+    })
+
+    response.json(result)
+  } catch (error) {
+    console.error('保存 skill 失败', error)
+    response.status(500).json({
+      message: error instanceof Error ? error.message : '保存 skill 失败'
     })
   }
 })
