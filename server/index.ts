@@ -6,11 +6,11 @@ import { scanSkillDirectories } from './services/skillScanner'
 import { writeSkillContent } from './services/skillWriter'
 
 const HOST = '127.0.0.1'
-const PORT = 19993
+const PORT = 22001
 
 const app = express()
 
-app.use(cors({ origin: 'http://127.0.0.1:19992' }))
+app.use(cors({ origin: 'http://127.0.0.1:22000' }))
 app.use(express.json({ limit: '1mb' }))
 
 app.get('/api/health', (_request, response) => {

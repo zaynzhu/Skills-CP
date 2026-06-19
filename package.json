@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
-    "dev:client": "vite --host 127.0.0.1 --port 19992",
+    "dev:client": "vite --host 127.0.0.1 --port 22000",
     "dev:server": "tsx watch server/index.ts",
     "build": "vue-tsc -b && tsc -p tsconfig.server.json --noEmit && vite build",
     "test": "vitest run",

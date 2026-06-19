@@ -26,15 +26,15 @@ npm run dev
 
 默认端口：
 
-- 前端：http://127.0.0.1:19992
-- 后端：http://127.0.0.1:19993
+- 前端：http://127.0.0.1:22000
+- 后端：http://127.0.0.1:22001
 
 健康检查：
 
 ```bash
-curl http://127.0.0.1:19993/api/health
-curl http://127.0.0.1:19993/api/skills
-curl --get --data-urlencode "sourcePath=/完整路径/skill-name" http://127.0.0.1:19993/api/skills/backups
+curl http://127.0.0.1:22001/api/health
+curl http://127.0.0.1:22001/api/skills
+curl --get --data-urlencode "sourcePath=/完整路径/skill-name" http://127.0.0.1:22001/api/skills/backups
 ```
 
 ## 验证
