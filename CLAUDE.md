@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 项目定位
+
+Skills-CP 是一个纯本地的开发者工具面板，用于管理 Claude Code / Codex / Agents 的 skills。前端展示真实扫描结果，后端直接读写本机目录与配置文件，**不回退 mock 数据**，读取失败就报错。所有改动面向本机单用户，不涉及多租户或鉴权。
+
+## 常用命令
+
+```bash
+npm install          # 安装依赖
+npm run dev          # 并发启动前端(22000)+后端(22001)，前端代理 /api 到后端
+npm run dev:client   # 仅前端 (Vite, 127.0.0.1:22000)
+npm run dev:server   # 仅后端 (tsx watch server/index.ts, 127.0.0.1:22001)
+npm run test         # vitest run，跑全部 *.test.ts
+npm run build        # vue-tsc -b + tsc -p tsconfig.server.json --noEmit + vite build
+```
+
+跑单个测试文件：
+
+```bash
+npx vitest run server/services/skillScanner.test.ts
+```
+
+注意：`npm run build` 用 `vue-tsc` 做类型检查，类型不过会构建失败。改了 `server/` 或 `src/types/` 后，`tsc -p tsconfig.server.json --noEmit` 是最快的类型校验。
+
+## 架构
+
+### 双进程 + 共享类型
+
+- **后端** `server/index.ts`：单文件 Express 应用，路由全部扁平定义在这里，没有 router 拆分。每个路由的入参校验、错误映射都在路由内联完成，业务逻辑下沉到 `server/services/`。
+- **前端** `src/`：Vue 3 + `<script setup>`，`App.vue` 是唯一的页面，几乎承载全部状态与交互逻辑；`src/components/` 目前只有 `CustomDirectoryManager.vue`。
+- **共享类型** 在 `src/types/skill.ts`，**后端也 import 它**（见 `tsconfig.server.json` 的 `include: ["server/**/*.ts", "src/types/**/*.ts"]`）。改 `Skill` / `SkillSourceType` 等类型会同时影响前后端，不要在 `server/` 里另起一份类型。
+
+### skill 扫描流水线（核心数据流）
+
+请求 `/api/skills` 的处理链路是理解后端的关键：
+
+1. `discoverSkillDirectories(cwd)` — 汇总所有 skill 来源目录：
+   - `getDefaultSkillDirectories` 给出 Claude / Codex / Agents 的全局、项目、系统目录（见 `server/config/skillDirs.ts`，含 `editable`/`managed`/`scope` 等只读边界标记）
+   - 再叠加 Codex 插件目录（读 `~/.codex/config.toml`，按插件 manifest 扫 skill）、Claude 插件目录（读 `installed_plugins.json` + `settings.json`，排除其他 Agent 的副本）、用户自定义目录
+   - 自定义目录会与系统/内置/插件目录做**父子重叠校验**，重叠就拒绝，避免绕过只读边界
+2. `scanSkillDirectories(directories)` — 遍历目录、解析 `SKILL.md` 的 YAML frontmatter、统计文件数与 token 成本
+3. 返回的 `Skill[]` 直接喂给前端
+
+`/api/usage/skills` 复用同一扫描链路，额外跑 `scanSkillUsage()` 读最近 90 天本机会话日志，再用 `buildSkillUsageStats` 把日志事件归属回 inventory 里的 skill（无法归属的计入 `unmatchedInvocations`）。
+
+### 路径安全边界（写操作的前提）
+
+`server/utils/pathGuard.ts` 是所有写操作的安全核心。任何修改/恢复 skill 的接口都先调 `discoverSkillDirectories` 拿到 `allowedRoots`，再用 `resolvePathInsideRoots` 校验目标路径解析后仍在某个 root 内，**拒绝符号链接绕过**（用 `realpath`，并对不存在路径逐级向上 resolve）。
+
+`isSkillPathEditable` 在路由层做只读判定：系统级（`codex-system`）和插件管理的 skill 前后端共同限制为只读，写接口直接返回 403。
+
+### skill 写入与备份
+
+`skillWriter`（保存）和 `skillBackupRestore`（恢复）共用同一模式：
+- 用同目录临时文件 + 原子替换（`rename`）落盘
+- 保存前自动生成 `SKILL.md.bak-时间戳`；恢复前先把当前版本再备份一次
+- `skillBackups.listSkillBackups` 列出历史备份，备份文件**不计入** skill 文件数
+
+### 服务层文件与测试一一对应
+
+`server/services/` 下每个业务文件都有同名 `.test.ts`（`skillScanner`↔`skillScanner.test.ts` 等），共 9 个服务 + 1 个前端 `triggerMatcher.test.ts`。改某个服务时，对应测试就是行为契约，优先看测试再动手。
+
+### 配置文件位置
+
+- 自定义扫描目录配置：`~/.skills-cp/config.json`（原子写入）
+- Codex 插件启用状态：`~/.codex/config.toml`
+- Claude 插件状态：`installed_plugins.json` + `settings.json`
+- 修改插件状态前会自动备份对应配置文件
+
+## 设计文档
+
+`docs/superpowers/plans/` 与 `docs/superpowers/specs/` 按日期记录了每个功能的实现计划与设计（如 `2026-06-20-custom-skill-directories-design.md`）。新增同类功能前，先看是否已有相关 plan/spec，保持设计连续性。
+
+## 编码约定
+
+- JS/TS 不写分号，2 空格缩进，变量 camelCase，常量 UPPER_SNAKE_CASE，注释中文
+- 后端错误用自定义 Error 类（`CustomSkillDirectoryError`、`SkillBackupRestoreError`、`PluginSettingsError`）带 `statusCode`，路由里据此映射 HTTP 状态
+- 不引入 mock 回退：数据缺失时显式进入 error 态并在界面标注，而不是塞假数据
+
+## 跨平台兼容（Windows + macOS/Linux）
+
+**所有代码必须同时兼容 Windows 和 macOS**（Linux 同理）。本项目在 Windows 上踩过一系列路径分隔符 bug，新增/改动路径相关逻辑时务必遵守：
+
+- **路径归属判断用 `path.relative` + `sep` + `isAbsolute`，不要硬编码 `startsWith(`${root}/`)`**。Windows 下 `path.resolve` 返回反斜杠路径，正斜杠前缀永远匹配不上，会把所有子路径误判为越界。`server/utils/pathGuard.ts` 是正确范例；`skillTokens.ts` 和 `skillInventory.ts` 各有一份本地 `isPathInside`，改时保持同步。
+- **正则匹配路径分隔符用 `[\\/]`，不要只写 `\\/`**；绝对路径判定用 `path.isAbsolute`，不要 `startsWith('/')`（Windows 是 `C:\` 开头）。见 `skillUsage.ts` 的 `extractReadSkillPaths`。
+- **拼接路径用 `path.join`，不要手写字符串分隔符**。但若路径随后被 `replaceAll('\\','/')` 统一成正斜杠再做 `indexOf` 匹配（如 `parseCodexPluginName`），marker 也必须用正斜杠字面量，不能用 `join`（Windows 下 `join` 会产出反斜杠导致失配）。
+- **统计 token 用 `encoder.encode_ordinary(text)`，不要 `encoder.encode(text)`**。`encode` 默认 `disallowed_special='all'`，遇到含特殊 token 字面量（`<|...|>` 等）的 `SKILL.md` 会抛 "The text contains a special token that is not allowed"，导致整次 skill 扫描 500。
+- **测试中的符号链接与 POSIX 权限位需按平台能力 skip**：Windows 默认无开发者模式时 `fs.symlink` 抛 EPERM，依赖符号链接的测试用 `it.skipIf(!canCreateSymlink)`（探测器在 `server/services/symlinkSupport.ts`）；POSIX 文件权限位断言用 `it.skipIf(process.platform === 'win32')`（NTFS 无等价 rwx 位）。在适用平台断言保持严格，不弱化。
