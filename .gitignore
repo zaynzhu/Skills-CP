@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# model-router 图片中转目录（含截图，不应入库）
+.model-router/
+
+# TMPI 写入 CLAUDE.md 时产生的临时备份
+*.tmpi.bak
