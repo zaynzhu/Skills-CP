@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { restoreSkillBackup } from './skillBackupRestore'
+import { canCreateSymlink } from './symlinkSupport'
 
 async function createSkillFixture() {
   const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-restore-'))
@@ -89,7 +90,7 @@ describe('restoreSkillBackup', () => {
     })
   })
 
-  it('拒绝把符号链接当作备份文件恢复', async () => {
+  it.skipIf(!canCreateSymlink)('拒绝把符号链接当作备份文件恢复', async () => {
     const fixture = await createSkillFixture()
     const outsideFile = join(fixture.rootDir, 'outside.md')
     const linkedBackupFileName = 'SKILL.md.bak-linked'

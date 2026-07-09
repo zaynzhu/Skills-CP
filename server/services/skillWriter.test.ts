@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { writeSkillContent } from './skillWriter'
+import { canCreateSymlink } from './symlinkSupport'
 
 describe('writeSkillContent', () => {
   it('写入 SKILL.md 前创建备份', async () => {
@@ -39,7 +40,9 @@ describe('writeSkillContent', () => {
     })).rejects.toThrow('不允许写入该 skill 路径')
   })
 
-  it('原子替换后保留原文件权限且不残留临时文件', async () => {
+  // POSIX 文件权限位是 Unix 概念，Windows NTFS 无等价 rwx 位（chmod 后 stat 恒为 0o666），
+  // 该断言在 Windows 上不可能成立，仅在 POSIX 平台校验。
+  it.skipIf(process.platform === 'win32')('原子替换后保留原文件权限且不残留临时文件', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-write-'))
     const skillDir = join(rootDir, 'demo-skill')
     const skillFilePath = join(skillDir, 'SKILL.md')
@@ -57,7 +60,7 @@ describe('writeSkillContent', () => {
     expect((await readdir(skillDir)).some((file) => file.includes('.tmp-'))).toBe(false)
   })
 
-  it('拒绝写入指向允许目录外的 skill 符号链接', async () => {
+  it.skipIf(!canCreateSymlink)('拒绝写入指向允许目录外的 skill 符号链接', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-write-'))
     const outsideRoot = await mkdtemp(join(tmpdir(), 'skills-cp-outside-'))
     const outsideSkillDir = join(outsideRoot, 'outside-skill')

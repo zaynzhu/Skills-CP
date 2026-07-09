@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { listSkillBackups } from './skillBackups'
+import { canCreateSymlink } from './symlinkSupport'
 
 describe('listSkillBackups', () => {
   it('按修改时间倒序返回 SKILL.md 备份', async () => {
@@ -45,7 +46,7 @@ describe('listSkillBackups', () => {
     })).rejects.toThrow('不允许读取该 skill 路径')
   })
 
-  it('拒绝读取指向允许目录外的 skill 符号链接', async () => {
+  it.skipIf(!canCreateSymlink)('拒绝读取指向允许目录外的 skill 符号链接', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'skills-cp-backups-'))
     const outsideDir = await mkdtemp(join(tmpdir(), 'skills-cp-outside-'))
     const linkedSkillDir = join(rootDir, 'linked-skill')

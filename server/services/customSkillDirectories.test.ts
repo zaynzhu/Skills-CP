@@ -7,6 +7,7 @@ import {
   listCustomSkillDirectories,
   removeCustomSkillDirectory
 } from './customSkillDirectories'
+import { canCreateSymlink } from './symlinkSupport'
 
 describe('customSkillDirectories', () => {
   it('添加目录后原子写入配置并返回可用目录', async () => {
@@ -98,7 +99,7 @@ describe('customSkillDirectories', () => {
     })).rejects.toMatchObject({ statusCode: 409 })
   })
 
-  it('符号链接按真实路径保存', async () => {
+  it.skipIf(!canCreateSymlink)('符号链接按真实路径保存', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-home-'))
     const directoryPath = join(homeDir, 'real-skills')
     const linkedPath = join(homeDir, 'linked-skills')
@@ -113,7 +114,7 @@ describe('customSkillDirectories', () => {
     expect(result.directory.path).toBe(await realpath(directoryPath))
   })
 
-  it('手工配置的符号链接路径仍可去重和移除', async () => {
+  it.skipIf(!canCreateSymlink)('手工配置的符号链接路径仍可去重和移除', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-home-'))
     const directoryPath = join(homeDir, 'real-skills')
     const linkedPath = join(homeDir, 'linked-skills')

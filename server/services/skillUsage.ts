@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Skill, SkillUsageStats } from '../../src/types/skill'
 
@@ -333,11 +333,13 @@ function extractReadSkillPaths(value: unknown): string[] {
       continue
     }
 
-    const quotedPathPattern = /(['"`])([^'"`\r\n]*?\/SKILL\.md)\1/g
-    const absolutePathPattern = /\/(?:[^\s'"`;|&()]+\/)*SKILL\.md/g
+    // 分隔符用 [\\/] 兼容 Windows 反斜杠与 POSIX 正斜杠；
+    // 绝对路径判定用 isAbsolute，覆盖 Windows 盘符（C:\）与 POSIX 根（/）。
+    const quotedPathPattern = /(['"`])([^'"`\r\n]*?[\\/]SKILL\.md)\1/g
+    const absolutePathPattern = /(?:[A-Za-z]:[\\/]|[\\/])(?:[^\s'"`;|&()]+[\\/])*SKILL\.md/g
 
     for (const match of text.matchAll(quotedPathPattern)) {
-      if (match[2].startsWith('/')) {
+      if (isAbsolute(match[2])) {
         paths.add(resolve(match[2]))
       }
     }
@@ -428,7 +430,9 @@ function parseClaudeSkillName(value: string): { skillName: string, pluginName?: 
 }
 
 function parseCodexPluginName(skillFilePath: string): string | undefined {
-  const marker = `${join('.codex', 'plugins', 'cache')}/`
+  // marker 用固定正斜杠，与 normalizedPath（已统一为 /）保持一致；
+  // 不能用 join，Windows 下 join 会产出反斜杠导致 indexOf 永远失配。
+  const marker = '.codex/plugins/cache/'
   const normalizedPath = skillFilePath.replaceAll('\\', '/')
   const markerIndex = normalizedPath.indexOf(marker)
 

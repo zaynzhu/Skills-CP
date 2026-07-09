@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises'
-import { dirname, extname, relative, resolve } from 'node:path'
+import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { encoding_for_model } from 'tiktoken'
 import type { SkillSourceType, SkillTokenCost } from '../../src/types/skill'
@@ -46,7 +46,11 @@ interface MarkdownNode {
 const encoder = encoding_for_model('gpt-5')
 
 export function countTextTokens(text: string): number {
-  return encoder.encode(text).length
+  // 用 encode_ordinary 而非 encode：encode 默认 disallowed_special='all'，
+  // 遇到含特殊 token 字面量（如 <|...|>）的 SKILL.md 会抛
+  // "The text contains a special token that is not allowed"，导致整次扫描失败。
+  // encode_ordinary 把任意文本按普通 BPE 编码，符合估算 token 成本的语义。
+  return encoder.encode_ordinary(text).length
 }
 
 export async function analyzeSkillTokenCost(
@@ -178,7 +182,19 @@ function isSensitivePath(path: string): boolean {
 }
 
 function isPathInside(targetPath: string, rootPath: string): boolean {
-  return targetPath === rootPath || targetPath.startsWith(`${rootPath}/`)
+  if (targetPath === rootPath) {
+    return true
+  }
+
+  // 用 relative 判断跨平台归属，避免硬编码分隔符：
+  // Windows 下 resolve 返回反斜杠，startsWith(`${root}/`) 会永远失败。
+  // relative 在跨盘符时返回绝对路径，需额外用 isAbsolute 排除。
+  const relativePath = relative(rootPath, targetPath)
+
+  return relativePath !== '' &&
+    relativePath !== '..' &&
+    !relativePath.startsWith(`..${sep}`) &&
+    !isAbsolute(relativePath)
 }
 
 function toRelativePath(skillPath: string, referencePath: string): string {

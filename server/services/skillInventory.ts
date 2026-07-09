@@ -1,6 +1,6 @@
 import { access, readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parse as parseToml } from 'smol-toml'
 import { getDefaultSkillDirectories, type SkillDirectoryConfig } from '../config/skillDirs'
 import { arePathsOverlapping, normalizePathForComparison } from '../utils/pathGuard'
@@ -309,5 +309,16 @@ async function pathExists(path: string): Promise<boolean> {
 }
 
 function isPathInside(targetPath: string, rootPath: string): boolean {
-  return targetPath === rootPath || targetPath.startsWith(`${rootPath}/`)
+  if (targetPath === rootPath) {
+    return true
+  }
+
+  // 用 relative 判断跨平台归属，避免硬编码分隔符：
+  // Windows 下 resolve 返回反斜杠，startsWith(`${root}/`) 会永远失败。
+  const relativePath = relative(rootPath, targetPath)
+
+  return relativePath !== '' &&
+    relativePath !== '..' &&
+    !relativePath.startsWith(`..${sep}`) &&
+    !isAbsolute(relativePath)
 }
