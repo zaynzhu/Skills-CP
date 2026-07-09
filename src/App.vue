@@ -388,24 +388,24 @@ function createEditor() {
     return
   }
 
-  monaco.editor.defineTheme('skills-cp-light', {
-    base: 'vs',
+  monaco.editor.defineTheme('skills-cp-dark', {
+    base: 'vs-dark',
     inherit: true,
     rules: [],
     colors: {
-      'editor.background': '#fbfcf8',
-      'editor.foreground': '#20251f',
-      'editorLineNumber.foreground': '#8d9488',
-      'editorCursor.foreground': '#2d6f5f',
-      'editor.selectionBackground': '#cde7dc',
-      'editor.lineHighlightBackground': '#eef5ed'
+      'editor.background': '#10141f',
+      'editor.foreground': '#e8ebf3',
+      'editorLineNumber.foreground': '#626b82',
+      'editorCursor.foreground': '#7c8cff',
+      'editor.selectionBackground': 'rgba(124, 140, 255, 0.25)',
+      'editor.lineHighlightBackground': '#161b29'
     }
   })
 
   editorInstance.value = monaco.editor.create(editorElement.value, {
     value: draftContent.value,
     language: 'markdown',
-    theme: 'skills-cp-light',
+    theme: 'skills-cp-dark',
     automaticLayout: true,
     minimap: { enabled: false },
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
@@ -520,7 +520,7 @@ onBeforeUnmount(() => {
     <header class="topbar">
       <section class="brand">
         <p class="eyebrow">Skills-CP</p>
-        <h1>Claude Code Skills 管理面板</h1>
+        <h1>Skill 管理面板</h1>
       </section>
 
       <form class="trigger-box" @submit.prevent="runTrigger">
