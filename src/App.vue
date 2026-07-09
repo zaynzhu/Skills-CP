@@ -171,6 +171,25 @@ function getSourceLabel(skill: Skill): string {
   return skill.sourceLabel ?? skill.sourceType ?? '未知来源'
 }
 
+// 按编辑器归类，给列表每行加彩色徽章，一眼区分同名 skill 各属哪个编辑器。
+function getEditorBadge(skill: Skill): { label: string, cls: string } {
+  const sourceType = skill.sourceType ?? ''
+
+  if (sourceType.startsWith('claude')) {
+    return { label: 'Claude', cls: 'editor-claude' }
+  }
+
+  if (sourceType.startsWith('codex')) {
+    return { label: 'Codex', cls: 'editor-codex' }
+  }
+
+  if (sourceType.startsWith('agents')) {
+    return { label: 'Agents', cls: 'editor-agents' }
+  }
+
+  return { label: '自定义', cls: 'editor-custom' }
+}
+
 function getScopeLabel(skill: Skill): string {
   if (skill.scope === 'system') {
     return '系统级'
@@ -593,7 +612,10 @@ onBeforeUnmount(() => {
         >
           <span class="skill-main">
             <span class="skill-title-row">
-              <strong>{{ skill.name }}</strong>
+              <span class="skill-title-left">
+                <strong>{{ skill.name }}</strong>
+                <span class="editor-badge" :class="getEditorBadge(skill).cls">{{ getEditorBadge(skill).label }}</span>
+              </span>
               <span v-if="skill.tokenCount >= HIGH_COST_THRESHOLD" class="cost-badge">高成本</span>
             </span>
             <span class="skill-description">{{ skill.description }}</span>
