@@ -382,14 +382,21 @@ function findMatchingSkill(skills: Skill[], event: SkillUsageEvent): Skill | und
   const platformSource = `${event.platform}-plugin`
 
   if (event.pluginName) {
-    const pluginMatch = skills.find((skill) => {
+    const pluginMatches = skills.filter((skill) => {
       return skill.sourceType === platformSource &&
         skill.name.toLowerCase() === event.skillName.toLowerCase() &&
         skill.pluginId?.split('@')[0].toLowerCase() === event.pluginName?.toLowerCase()
     })
 
-    if (pluginMatch) {
-      return pluginMatch
+    if (pluginMatches.length > 0) {
+      // 同一插件可能在多个 scope/注册点存在（如 project + user，或多个安装来源），
+      // 日志里的 plugin:skill 字串只到插件名级别、不带 scope，无法确定实际调用的是
+      // 哪份。优先归到当前启用的副本，避免把调用堆到禁用副本上造成"禁用卡有调用、
+      // 启用卡无调用"的误导；若没有启用副本（插件当前全禁用），说明是历史启用时调
+      // 用的，仍归到第一个匹配项，保留"曾经用过、现已禁用"的信息。
+      const enabledMatches = pluginMatches.filter((skill) => skill.enabled)
+
+      return enabledMatches[0] ?? pluginMatches[0]
     }
   }
 

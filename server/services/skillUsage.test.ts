@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Skill } from '../../src/types/skill'
-import { buildSkillUsageStats, scanSkillUsage } from './skillUsage'
+import { buildSkillUsageStats, scanSkillUsage, type SkillUsageEvent } from './skillUsage'
 
 describe('skill usage logs', () => {
   it('只从 Claude Skill 工具和 Codex 读取命令提取真实调用证据', async () => {
@@ -185,6 +185,70 @@ describe('skill usage logs', () => {
     expect(stats['claude-writing-plans'].invocationCount).toBe(1)
     expect(stats['codex-writing-plans'].invocationCount).toBe(1)
     expect(stats['codex-code-helper'].invocationCount).toBe(1)
+  })
+
+  it('同插件多 scope 注册时，调用归属到当前启用的 scope，歧义时判为无法归属', () => {
+    const projectScopeDisabled = createSkill({
+      id: 'claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:project:ui-ux-pro-max',
+      name: 'ui-ux-pro-max',
+      sourceType: 'claude-plugin',
+      pluginId: 'ui-ux-pro-max@ui-ux-pro-max-skill',
+      enabled: false
+    })
+    const userScopeEnabled = createSkill({
+      id: 'claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:user:ui-ux-pro-max',
+      name: 'ui-ux-pro-max',
+      sourceType: 'claude-plugin',
+      pluginId: 'ui-ux-pro-max@ui-ux-pro-max-skill',
+      enabled: true
+    })
+
+    const events: SkillUsageEvent[] = [
+      {
+        platform: 'claude',
+        skillName: 'ui-ux-pro-max',
+        pluginName: 'ui-ux-pro-max',
+        sessionId: 's1',
+        timestamp: '2026-07-07T09:00:22.523Z',
+        evidence: 'claude-skill-tool'
+      },
+      {
+        platform: 'claude',
+        skillName: 'ui-ux-pro-max',
+        pluginName: 'ui-ux-pro-max',
+        sessionId: 's1',
+        timestamp: '2026-07-08T06:12:25.333Z',
+        evidence: 'claude-skill-tool'
+      }
+    ]
+
+    // 仅 user scope 启用：2 次调用应全部归到启用的那份，禁用的 project scope 不被计入
+    const stats = buildSkillUsageStats([projectScopeDisabled, userScopeEnabled], events)
+    expect(stats['claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:project:ui-ux-pro-max']).toBeUndefined()
+    expect(stats['claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:user:ui-ux-pro-max']).toMatchObject({
+      invocationCount: 2,
+      sessionCount: 1
+    })
+
+    // 多个启用副本时归到第一个启用副本，确保调用不会堆到禁用副本上
+    const bothEnabledStats = buildSkillUsageStats(
+      [{ ...projectScopeDisabled, enabled: true }, userScopeEnabled],
+      events
+    )
+    expect(bothEnabledStats['claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:project:ui-ux-pro-max']).toMatchObject({
+      invocationCount: 2
+    })
+    expect(bothEnabledStats['claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:user:ui-ux-pro-max']).toBeUndefined()
+
+    // 全部禁用时（插件当前未启用，属历史调用）仍归到第一个匹配项，保留曾用过的信息
+    const bothDisabledStats = buildSkillUsageStats(
+      [projectScopeDisabled, { ...userScopeEnabled, enabled: false }],
+      events
+    )
+    expect(bothDisabledStats['claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:project:ui-ux-pro-max']).toMatchObject({
+      invocationCount: 2
+    })
+    expect(bothDisabledStats['claude-plugin:ui-ux-pro-max@ui-ux-pro-max-skill:user:ui-ux-pro-max']).toBeUndefined()
   })
 })
 
