@@ -40,15 +40,18 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
 
   async function listRecentClaudeLogFiles(cutoffMs: number): Promise<LogFile[]> {
     const all = await listJsonlFiles(rootDir)
-    const results = await Promise.all(all.map(async (path) => {
+    const files: LogFile[] = []
+    for (const path of all) {
       try {
         const s = await stat(path)
-        return { path, platform: 'claude' as const, mtimeMs: s.mtimeMs, size: s.size }
+        if (s.mtimeMs >= cutoffMs) {
+          files.push({ path, platform: 'claude', mtimeMs: s.mtimeMs, size: s.size })
+        }
       } catch {
-        return null
+        // stat 失败跳过
       }
-    }))
-    return results.filter((f): f is LogFile => f !== null && f.mtimeMs >= cutoffMs)
+    }
+    return files
   }
 
   async function readAllEvents(file: LogFile): Promise<SkillUsageEvent[]> {
@@ -103,7 +106,7 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
     try {
       await new Promise<void>((resolve, reject) => {
         const stream = createReadStream(trackedFile.path, { start: trackedFile.offset, end: s.size - 1 })
-        stream.on('data', (c: Buffer) => chunks.push(c))
+        stream.on('data', (c) => { chunks.push(c as Buffer) })
         stream.on('end', () => resolve())
         stream.on('error', reject)
       })
