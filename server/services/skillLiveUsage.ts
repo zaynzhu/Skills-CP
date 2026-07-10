@@ -154,8 +154,8 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
       seen.add(file.path)
       let t = tracked.get(file.path)
       if (!t) {
-        // 新文件未被 snapshot 读过，从 0 开始读取以推送已有内容
-        t = { path: file.path, offset: 0, buf: Buffer.alloc(0), mtimeMs: file.mtimeMs }
+        // 新文件未被 snapshot 读过：以当前 size 为 tail 起点，只跟踪后续新增写入（避免回灌历史）
+        t = { path: file.path, offset: file.size, buf: Buffer.alloc(0), mtimeMs: file.mtimeMs }
         tracked.set(file.path, t)
       } else {
         t.mtimeMs = file.mtimeMs

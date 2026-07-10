@@ -1,7 +1,7 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createClaudeLiveMonitor, acquireLiveMonitor, releaseLiveMonitor, __resetLiveMonitorSingletonForTest } from './skillLiveUsage'
 
 function claudeEvent(skill: string, sessionId: string, timestamp: string) {
@@ -86,7 +86,7 @@ describe('claude live monitor tail', () => {
     expect(received).toEqual(['writing-plans'])
   })
 
-  it('新出现的活跃文件 tick 后被纳入', async () => {
+  it('新文件以当前 size 为起点，只推送后续追加', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
     const sessionDir = join(homeDir, '.claude', 'projects', 'demo')
     await mkdir(sessionDir, { recursive: true })
@@ -96,9 +96,62 @@ describe('claude live monitor tail', () => {
     const received: string[] = []
     monitor.onEvent((e) => received.push(e.skillName))
 
-    await writeFile(join(sessionDir, 'b.jsonl'), claudeEvent('grilling', 's-b', new Date().toISOString()))
+    const filePath = join(sessionDir, 'b.jsonl')
+    await writeFile(filePath, claudeEvent('grilling', 's-b', new Date().toISOString()))
     await monitor.tick()
-    expect(received).toEqual(['grilling'])
+    // 已有内容不回灌
+    expect(received).toEqual([])
+
+    await writeFile(filePath, claudeEvent('brainstorming', 's-b', new Date().toISOString()) + '\n', { flag: 'a' })
+    await monitor.tick()
+    // 只推送后续追加
+    expect(received).toEqual(['brainstorming'])
+  })
+
+  it('文件 mtime 超出活跃窗口后不再被 tail', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
+    const sessionDir = join(homeDir, '.claude', 'projects', 'demo')
+    await mkdir(sessionDir, { recursive: true })
+    const filePath = join(sessionDir, 'a.jsonl')
+    await writeFile(filePath, claudeEvent('neat-freak', 's-a', new Date().toISOString()))
+
+    const monitor = createClaudeLiveMonitor({ homeDir })
+    await monitor.getRecentSnapshot()
+    const received: string[] = []
+    monitor.onEvent((e) => received.push(e.skillName))
+
+    // 把 mtime 调到 30 分钟前，超出 10 分钟活跃窗口
+    const old = new Date(Date.now() - 30 * 60 * 1000)
+    await utimes(filePath, old, old)
+    await monitor.tick()
+    // 文件被移出 tracked，即使再追加也不会被推送
+    await writeFile(filePath, claudeEvent('grilling', 's-a', new Date().toISOString()) + '\n', { flag: 'a' })
+    await monitor.tick()
+    expect(received).toEqual([])
+  })
+
+  it('文件截断时重置 offset 不崩', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
+    const sessionDir = join(homeDir, '.claude', 'projects', 'demo')
+    await mkdir(sessionDir, { recursive: true })
+    const filePath = join(sessionDir, 'a.jsonl')
+    // 初始写入两行事件，保证 offset 较大
+    await writeFile(filePath, [
+      claudeEvent('neat-freak', 's-a', new Date().toISOString()),
+      claudeEvent('writing-plans', 's-a', new Date().toISOString())
+    ].join('\n') + '\n')
+
+    const monitor = createClaudeLiveMonitor({ homeDir })
+    await monitor.getRecentSnapshot() // offset = 当前 size
+    const received: string[] = []
+    monitor.onEvent((e) => received.push(e.skillName))
+
+    // 截断成更短的单行内容（size < offset）
+    await writeFile(filePath, claudeEvent('brainstorming', 's-a', new Date().toISOString()))
+    // 不应抛错
+    await expect(monitor.tick()).resolves.toBeUndefined()
+    // 截断后 offset 重置为 0，整文件被重读，brainstorming 被推送
+    expect(received).toEqual(['brainstorming'])
   })
 })
 
@@ -112,5 +165,15 @@ describe('claude live monitor singleton refcount', () => {
     releaseLiveMonitor()
     releaseLiveMonitor()
     expect(() => releaseLiveMonitor()).not.toThrow() // 不会负数
+  })
+
+  it('release 归 0 时 stop 清理 interval', async () => {
+    __resetLiveMonitorSingletonForTest()
+    const spy = vi.spyOn(globalThis, 'clearInterval')
+    acquireLiveMonitor()
+    releaseLiveMonitor()
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+    __resetLiveMonitorSingletonForTest()
   })
 })
