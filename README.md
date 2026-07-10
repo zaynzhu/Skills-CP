@@ -1,84 +1,146 @@
-# Skills-CP
+<div align="center">
 
-Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Codex skills。
+# 🛠️ Skills-CP
 
-当前阶段已经接入真实 skill inventory、自定义扫描目录、真实保存、备份历史与恢复 API。页面数据来自本机目录与插件配置，读取失败时明确报错，不再回退 mock 数据。
+本地 skill 管理面板 · 让 Claude Code / Codex / Agents 的 skill 可视、可改、可追踪
 
-## 当前功能
+[![License](https://img.shields.io/badge/license-待添加-lightgrey)](#-license)
+[![Stars](https://img.shields.io/github/stars/zaynzhu/Skills-CP)](https://github.com/zaynzhu/Skills-CP/stargazers)
+[![Forks](https://img.shields.io/github/forks/zaynzhu/Skills-CP)](https://github.com/zaynzhu/Skills-CP/forks)
+[![Issues](https://img.shields.io/github/issues/zaynzhu/Skills-CP)](https://github.com/zaynzhu/Skills-CP/issues)
+[![Last Commit](https://img.shields.io/github/last-commit/zaynzhu/Skills-CP)](https://github.com/zaynzhu/Skills-CP/commits)
+[![Release](https://img.shields.io/github/v/release/zaynzhu/Skills-CP)](https://github.com/zaynzhu/Skills-CP/releases)
 
-- 扫描 Claude、Codex、Agents 的全局与当前项目 skill 目录
-- 从页面添加或移除任意本地 skill 扫描目录，配置原子写入 `~/.skills-cp/config.json`
-- 自定义目录支持单个 skill 根目录或多 skill 集合目录；移除配置不会删除真实文件
-- 拒绝与系统、内置或插件管理目录存在父子重叠的自定义来源，避免绕过只读边界
-- 从 `~/.codex/config.toml` 读取 Codex 插件启用状态，并按插件 manifest 扫描当前版本声明的 skill
-- 从 Claude `installed_plugins.json` 和 `settings.json` 读取插件安装与启用状态，并排除其他 Agent 的插件副本
-- 使用 YAML 解析完整 frontmatter，支持多行 description
-- 使用 GPT-5 对应的 `o200k_base` tokenizer 统计 Codex `SKILL.md`；Claude 使用同一编码作为跨平台代理口径
-- 分开展示常驻索引估算、`SKILL.md` 基础成本、直接提及文本的潜在引用成本和潜在上限
-- 使用 Markdown AST 解析链接与反引号路径，排除自引用、未引用文件、二进制、敏感文件和目录越界
-- 展示真实来源、插件版本、作用域、配置状态、文件数和 token 成本
-- 标记跨平台或跨目录的同名 skill，并支持按名称、插件、来源和路径筛选
-- 右侧用 Monaco Editor 查看当前选中 skill 的 `SKILL.md`
-- 用户和项目目录中的 skill 可编辑；系统与插件管理的 skill 由前后端共同限制为只读
-- Claude 与 Codex 插件支持真实启用/禁用，修改前自动备份对应配置文件
-- 插件状态操作会提示受影响的 skill 数量，并明确说明新会话生效
-- 读取最近 90 天的 Claude Code / Codex 本机会话日志，统计真实 skill 调用次数、会话数和最近使用时间
-- Claude 只统计 `Skill` 工具调用，Codex 只统计读取型工具实际打开 `SKILL.md` 的证据
-- 日志按文件修改时间和大小增量缓存，界面保留无法归属到当前 inventory 的历史调用数量
-- 支持按“90 天已用 / 90 天未见”筛选 skill
-- 实时展示最近 10 分钟活跃 Claude 会话的 skill 调用，经 SSE 推送，区分 AI 主动调用（`Skill` 工具）与用户斜杠命令（skill 类 / 内置命令），用彩色标签标注来源
-- 保存可编辑 skill 前自动生成 `SKILL.md.bak-时间戳` 备份
-- 编辑器下方展示当前 skill 的备份历史，按时间从新到旧排列
-- 支持从任一 `SKILL.md.bak-*` 恢复，覆盖前再次备份当前版本
-- 保存和恢复使用同目录临时文件原子替换，并拒绝目录越界与符号链接绕过
-- 备份文件不计入 skill 文件数
-- 顶部保留关键词规则模拟，界面明确标注它不代表真实 Agent 决策
+[中文](README.md) | [English](README_EN.md)
 
-## 运行
+</div>
+
+---
+
+> [!TIP]
+> Skills-CP 是一个**纯本地**的单用户开发者工具面板：直接读写本机目录与配置文件，展示真实扫描结果，读取失败就报错，**不回退 mock 数据**。所有改动面向本机单用户，不涉及多租户或鉴权。
+
+## ✨ Features
+
+- **真实 skill inventory** -- 扫描 Claude / Codex / Agents 的全局、项目与插件目录，解析 `SKILL.md` frontmatter，统计文件数与 token 成本
+- **编辑 / 备份 / 恢复** -- Monaco Editor 查看 `SKILL.md`，可编辑目录原子保存，自动生成 `SKILL.md.bak-时间戳` 备份历史，一键恢复
+- **插件启用切换** -- Codex / Claude 插件真实启用 / 禁用，修改前自动备份 `config.toml` / `installed_plugins.json`，并标注新会话生效
+- **token 成本估算** -- 用 `o200k_base` tokenizer 统计 `SKILL.md` 基础成本与引用文本潜在成本，排除自引用与越界文件
+- **使用统计** -- 读取近 90 天本机会话日志，把调用事件归属回 inventory 里的 skill，标注无法归属的历史调用
+- **实时调用监控** -- SSE 推送最近 10 分钟活跃 Claude 会话的 skill 调用，区分 AI 主动调用与用户斜杠命令（skill / 内置），彩色标签标注来源
+- **路径安全边界** -- 所有写操作校验目标路径仍在允许 root 内，拒绝符号链接绕过；系统级与插件管理 skill 前后端共同限制为只读
+- **跨平台** -- 同时兼容 Windows 与 macOS / Linux，路径分隔符与绝对路径判定按平台处理
+
+## 🚀 Quick Start
 
 ```bash
 npm install
 npm run dev
 ```
 
-默认端口：
-
-- 前端：http://127.0.0.1:22000
-- 后端：http://127.0.0.1:22001
-
-健康检查：
+启动后访问前端 [http://127.0.0.1:22000](http://127.0.0.1:22000)，后端运行在 `http://127.0.0.1:22001`（前端代理 `/api` 到后端）。
 
 ```bash
+# 验证后端健康
 curl http://127.0.0.1:22001/api/health
-curl http://127.0.0.1:22001/api/skills
-curl http://127.0.0.1:22001/api/usage/skills
-curl http://127.0.0.1:22001/api/settings/skill-directories
-curl -X POST http://127.0.0.1:22001/api/settings/skill-directories \
-  -H 'Content-Type: application/json' \
-  -d '{"path":"/完整路径/my-skills"}'
-curl -X DELETE http://127.0.0.1:22001/api/settings/skill-directories \
-  -H 'Content-Type: application/json' \
-  -d '{"path":"/完整路径/my-skills"}'
-curl --get --data-urlencode "sourcePath=/完整路径/skill-name" http://127.0.0.1:22001/api/skills/backups
-curl -X POST http://127.0.0.1:22001/api/skills/backups/restore \
-  -H 'Content-Type: application/json' \
-  -d '{"sourcePath":"/完整路径/skill-name","backupFileName":"SKILL.md.bak-时间戳"}'
-curl -X PATCH http://127.0.0.1:22001/api/plugins/enabled \
-  -H 'Content-Type: application/json' \
-  -d '{"platform":"codex","pluginId":"插件名@市场名","enabled":false}'
 # 实时 skill 调用流（SSE，连接后先回填 snapshot 再推增量）
 curl -N http://127.0.0.1:22001/api/usage/live
 ```
 
-## 验证
+## 📦 Installation
 
 ```bash
-npm run test
-npm run build
+# 1. 克隆
+git clone https://github.com/zaynzhu/Skills-CP.git
+cd Skills-CP
+
+# 2. 安装依赖
+npm install
+
+# 3. 启动开发服务（前后端并发）
+npm run dev
 ```
 
-## 后续规划
+单独运行某一侧：
 
-- 将列表接口与 `SKILL.md` 内容接口拆开，降低大型 inventory 的首屏载荷
-- 将日志统计持久化到 SQLite，支持时间趋势和更长周期
-- 增加 profile 管理和模板生成器
+```bash
+npm run dev:client   # 仅前端 Vite (22000)
+npm run dev:server   # 仅后端 tsx watch (22001)
+```
+
+## 💡 Usage
+
+**查看本机所有 skill** -- 打开面板，左侧列表按 token 成本降序展示真实来源（全局 / 项目 / 插件 / 自定义），支持按名称、插件、来源、路径筛选。
+
+**编辑并备份 skill** -- 选中用户或项目级 skill，在右侧 Monaco Editor 修改 `SKILL.md`，保存即生成带时间戳的备份；从备份历史一键恢复，覆盖前再备份一次。
+
+**实时观察调用** -- 切换到"实时"视图，秒级看到本机 Claude 会话刚触发的 skill 调用，AI 主动调用（`Skill` 工具）与斜杠命令分别用紫 / 绿 / 灰标签标注。
+
+## 🏗️ Architecture
+
+双进程 + 共享类型：
+
+- **后端** `server/index.ts` -- 单文件 Express 应用，扁平路由，业务逻辑下沉到 `server/services/`（每个服务有同名 `.test.ts` 作为行为契约）
+- **前端** `src/` -- Vue 3 `<script setup>`，`App.vue` 承载主要状态与交互
+- **共享类型** `src/types/skill.ts` -- 前后端共用，改类型同时影响两端
+
+核心数据流：`discoverSkillDirectories` → `scanSkillDirectories` → `Skill[]` → 前端列表。写操作经 `pathGuard` 校验只读边界与符号链接绕过。
+
+详见 [CLAUDE.md](CLAUDE.md) 与 [docs/superpowers/specs/](docs/superpowers/specs/)。
+
+## 📚 Documentation
+
+| 文档 | 内容 |
+|------|------|
+| [CLAUDE.md](CLAUDE.md) | 项目架构、扫描流水线、路径安全、跨平台约定、编码规范 |
+| [docs/superpowers/specs/](docs/superpowers/specs/) | 各功能设计文档（实时监控、自定义目录等） |
+| [docs/superpowers/plans/](docs/superpowers/plans/) | 各功能实现计划 |
+
+## ⚖️ Comparison
+
+| 能力 | 手动命令行管理 | 通用文件管理器 | Skills-CP |
+|------|:---:|:---:|:---:|
+| 多来源 skill 统一扫描 | ❌ | ❌ | ✅ |
+| 插件启用 / 禁用 + 配置备份 | ❌ | ❌ | ✅ |
+| token 成本估算 | ❌ | ❌ | ✅ |
+| 使用统计（90 天日志） | ❌ | ❌ | ✅ |
+| 实时调用监控（SSE） | ❌ | ❌ | ✅ |
+| 编辑 + 备份 + 恢复 | ⚠️ 手动 | ⚠️ 无备份历史 | ✅ |
+| 路径安全 / 只读边界 | ❌ | ❌ | ✅ |
+
+## 🗺️ Roadmap
+
+- [ ] 将列表接口与 `SKILL.md` 内容接口拆开，降低大型 inventory 首屏载荷
+- [ ] 将日志统计持久化到 SQLite，支持时间趋势和更长周期
+- [ ] 增加 profile 管理和模板生成器
+- [ ] 实时监控加心跳（后端 `: ping` + 前端看门狗），改善 dev 代理后端重启时的静默停滞
+
+## 🤝 Contributing
+
+```bash
+git checkout -b feat/your-feature
+# 改动后验证
+npm run test
+npm run build
+git commit -m "feat: 简述"
+git push -u origin feat/your-feature
+```
+
+提交信息用 `type: 中文描述` 格式（`feat` / `fix` / `docs` / `refactor` / `test` / `chore` 等）。改某个后端服务时，对应 `.test.ts` 是行为契约，优先看测试再动手。
+
+## ⭐ Star History
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=zaynzhu/Skills-CP&type=Date">
+  <img alt="Star History" src="https://api.star-history.com/svg?repos=zaynzhu/Skills-CP&type=Date">
+</picture>
+
+## 🙏 Contributors
+
+<a href="https://github.com/zaynzhu/Skills-CP/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=zaynzhu/Skills-CP" />
+</a>
+
+## 📄 License
+
+本项目尚未添加许可证文件。如需开源使用，请添加 `LICENSE`（推荐 MIT），随后 README 顶部的 License 徽章会自动可链接。
