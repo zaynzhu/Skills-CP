@@ -12,7 +12,7 @@ const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 const CODEX_READ_FUNCTIONS = new Set(['exec', 'exec_command'])
 const READ_COMMAND_PATTERN = /\b(?:cat|bat|less|more|head|tail)\b|\bsed\s+-n\b/
 
-type UsagePlatform = 'claude' | 'codex'
+export type UsagePlatform = 'claude' | 'codex'
 type UsageEvidence = 'claude-skill-tool' | 'codex-skill-read'
 
 export interface SkillUsageEvent {
@@ -44,7 +44,7 @@ interface SkillUsageScanResult {
   }
 }
 
-interface LogFile {
+export interface LogFile {
   path: string
   platform: UsagePlatform
   mtimeMs: number
@@ -243,7 +243,7 @@ async function parseLogFile(file: LogFile): Promise<SkillUsageEvent[]> {
   return events
 }
 
-function extractClaudeUsageEvents(event: unknown, file: LogFile): SkillUsageEvent[] {
+export function extractClaudeUsageEvents(event: unknown, file: LogFile): SkillUsageEvent[] {
   if (!isRecord(event) || !isRecord(event.message) || !Array.isArray(event.message.content)) {
     return []
   }
