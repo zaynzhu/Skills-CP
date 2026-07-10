@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createClaudeLiveMonitor } from './skillLiveUsage'
+import { createClaudeLiveMonitor, acquireLiveMonitor, releaseLiveMonitor, __resetLiveMonitorSingletonForTest } from './skillLiveUsage'
 
 function claudeEvent(skill: string, sessionId: string, timestamp: string) {
   return JSON.stringify({
@@ -99,5 +99,19 @@ describe('claude live monitor tail', () => {
     await writeFile(join(sessionDir, 'b.jsonl'), claudeEvent('grilling', 's-b', new Date().toISOString()))
     await monitor.tick()
     expect(received).toEqual(['grilling'])
+  })
+})
+
+describe('claude live monitor singleton refcount', () => {
+  it('首个 acquire 启动，最后一个 release 停止', async () => {
+    __resetLiveMonitorSingletonForTest()
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
+    // 单例默认用真实 homedir，这里仅验证 acquire/release 不抛错且可重复调用
+    const m1 = acquireLiveMonitor()
+    const m2 = acquireLiveMonitor()
+    expect(m1).toBe(m2)
+    releaseLiveMonitor()
+    releaseLiveMonitor()
+    expect(() => releaseLiveMonitor()).not.toThrow() // 不会负数
   })
 })

@@ -198,3 +198,29 @@ async function listJsonlFiles(rootPath: string): Promise<string[]> {
     return []
   }
 }
+
+let singleton: ClaudeLiveMonitor | null = null
+let refCount = 0
+
+export function acquireLiveMonitor(): ClaudeLiveMonitor {
+  if (!singleton) {
+    singleton = createClaudeLiveMonitor()
+    singleton.start()
+  }
+  refCount += 1
+  return singleton
+}
+
+export function releaseLiveMonitor(): void {
+  if (refCount > 0) refCount -= 1
+  if (refCount === 0 && singleton) {
+    singleton.stop()
+    singleton = null
+  }
+}
+
+export function __resetLiveMonitorSingletonForTest(): void {
+  if (singleton) singleton.stop()
+  singleton = null
+  refCount = 0
+}
