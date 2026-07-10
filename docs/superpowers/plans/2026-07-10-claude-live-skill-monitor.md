@@ -442,15 +442,20 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
       trackedFile.buf = Buffer.alloc(0)
     }
     if (s.size <= trackedFile.offset) return
-    await new Promise<void>((resolve, reject) => {
-      const stream = createReadStream(trackedFile.path, { start: trackedFile.offset, end: s.size - 1 })
-      const chunks: Buffer[] = []
-      stream.on('data', (c: Buffer) => chunks.push(c))
-      stream.on('end', () => resolve())
-      stream.on('error', reject)
-    }).catch(() => {
-      // 读取失败：本次跳过，不更新 offset，下个 tick 重试
-    }).then(() => {})
+
+    // chunks 在 Promise 外声明，data 回调通过闭包推入
+    const chunks: Buffer[] = []
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const stream = createReadStream(trackedFile.path, { start: trackedFile.offset, end: s.size - 1 })
+        stream.on('data', (c: Buffer) => chunks.push(c))
+        stream.on('end', () => resolve())
+        stream.on('error', reject)
+      })
+    } catch {
+      // 读取失败跳过本次，不更新 offset，下个 tick 重试
+      return
+    }
 
     const combined = Buffer.concat([trackedFile.buf, Buffer.concat(chunks)])
     const lastNewline = combined.lastIndexOf(0x0a)
@@ -527,53 +532,7 @@ async function listJsonlFiles(rootPath: string): Promise<string[]> {
 }
 ```
 
-注意：`chunks` 在 Promise 链外声明会闭包捕获——上面 `tailFile` 的 Promise 写法存在作用域问题，`chunks` 定义在 Promise 内部才正确。修正 `tailFile` 的读取段为：
-
-```ts
-  async function tailFile(trackedFile: TrackedFile): Promise<void> {
-    let s: Stats
-    try { s = await stat(trackedFile.path) } catch { return }
-    if (s.size < trackedFile.offset) {
-      trackedFile.offset = 0
-      trackedFile.buf = Buffer.alloc(0)
-    }
-    if (s.size <= trackedFile.offset) return
-
-    const chunks: Buffer[] = []
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const stream = createReadStream(trackedFile.path, { start: trackedFile.offset, end: s.size - 1 })
-        stream.on('data', (c: Buffer) => chunks.push(c))
-        stream.on('end', () => resolve())
-        stream.on('error', reject)
-      })
-    } catch {
-      return // 读取失败跳过本次，下个 tick 重试
-    }
-
-    const combined = Buffer.concat([trackedFile.buf, Buffer.concat(chunks)])
-    const lastNewline = combined.lastIndexOf(0x0a)
-    if (lastNewline === -1) {
-      trackedFile.buf = combined
-      return
-    }
-    const completeBytes = combined.subarray(0, lastNewline + 1)
-    trackedFile.buf = combined.subarray(lastNewline + 1)
-    trackedFile.offset = s.size
-    trackedFile.mtimeMs = s.mtimeMs
-
-    const file: LogFile = { path: trackedFile.path, platform: 'claude', mtimeMs: s.mtimeMs, size: s.size }
-    for (const line of completeBytes.toString('utf8').split('\n')) {
-      const trimmed = line.replace(/\r$/, '')
-      if (!trimmed) continue
-      let parsed: unknown
-      try { parsed = JSON.parse(trimmed) } catch { continue }
-      for (const e of extractClaudeUsageEvents(parsed, file)) emit(e)
-    }
-  }
-```
-
-实现时以这段修正版为准（Task 2 文件中的 tailFile 同样用此版）。
+实现时以上面 `tailFile` 为准（chunks 在 Promise 外声明、data 回调闭包推入，读取失败 catch 后 return）。
 
 - [ ] **Step 4: 运行测试确认通过**
 
