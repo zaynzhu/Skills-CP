@@ -94,9 +94,16 @@ npx vitest run server/services/skillScanner.test.ts
 - 保存前自动生成 `SKILL.md.bak-时间戳`；恢复前先把当前版本再备份一次
 - `skillBackups.listSkillBackups` 列出历史备份，备份文件**不计入** skill 文件数
 
+### 实时 skill 调用监控
+
+`skillLiveUsage` 周期 stat 轮询 `~/.claude/projects` 下最近 10 分钟活跃的会话 jsonl，增量 tail 解析 `Skill` 工具调用与斜杠命令，通过 `GET /api/usage/live` 以 SSE 推送（连接先回填 snapshot，后续推增量）。前端"实时"视图按 `LiveSkillEvent.invocationType`（`ai-skill` / `skill-slash` / `builtin-slash`）显示彩色标签。
+- 不触发 skill inventory 扫描，与批处理 `skillUsage` 解耦；实时事件类型是 `LiveSkillEvent`，批处理仍是 `SkillUsageEvent`
+- 斜杠命令靠内置命令白名单 `BUILTIN_COMMANDS` 判定 skill / 内置；`tool_result` 内的 `<command-name>` 不误判
+- 已知局限：vite dev 代理在后端重启时不会及时关闭 SSE 连接，实时流会静默停滞，需切换视图或刷新恢复（生产直连 / nginx 不受影响）
+
 ### 服务层文件与测试一一对应
 
-`server/services/` 下每个业务文件都有同名 `.test.ts`（`skillScanner`↔`skillScanner.test.ts` 等），共 9 个服务 + 1 个前端 `triggerMatcher.test.ts`。改某个服务时，对应测试就是行为契约，优先看测试再动手。
+`server/services/` 下每个业务文件都有同名 `.test.ts`（`skillScanner`↔`skillScanner.test.ts` 等），共 10 个服务 + 1 个前端 `triggerMatcher.test.ts`。改某个服务时，对应测试就是行为契约，优先看测试再动手。
 
 ### 配置文件位置
 

@@ -26,6 +26,7 @@ Skills-CP 是一个本地开发者工具面板，用来管理 Claude Code / Code
 - Claude 只统计 `Skill` 工具调用，Codex 只统计读取型工具实际打开 `SKILL.md` 的证据
 - 日志按文件修改时间和大小增量缓存，界面保留无法归属到当前 inventory 的历史调用数量
 - 支持按“90 天已用 / 90 天未见”筛选 skill
+- 实时展示最近 10 分钟活跃 Claude 会话的 skill 调用，经 SSE 推送，区分 AI 主动调用（`Skill` 工具）与用户斜杠命令（skill 类 / 内置命令），用彩色标签标注来源
 - 保存可编辑 skill 前自动生成 `SKILL.md.bak-时间戳` 备份
 - 编辑器下方展示当前 skill 的备份历史，按时间从新到旧排列
 - 支持从任一 `SKILL.md.bak-*` 恢复，覆盖前再次备份当前版本
@@ -65,6 +66,8 @@ curl -X POST http://127.0.0.1:22001/api/skills/backups/restore \
 curl -X PATCH http://127.0.0.1:22001/api/plugins/enabled \
   -H 'Content-Type: application/json' \
   -d '{"platform":"codex","pluginId":"插件名@市场名","enabled":false}'
+# 实时 skill 调用流（SSE，连接后先回填 snapshot 再推增量）
+curl -N http://127.0.0.1:22001/api/usage/live
 ```
 
 ## 验证
