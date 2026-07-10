@@ -60,7 +60,7 @@ export interface LiveSkillEvent {
   pluginName?: string
   sessionId: string
   timestamp: string
-  evidence: 'claude-skill-tool'
+  invocationType: 'ai-skill' | 'skill-slash' | 'builtin-slash'
 }
 
 export interface SkillReferenceTokenCost {

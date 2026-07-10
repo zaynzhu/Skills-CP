@@ -4,16 +4,17 @@ import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { extractClaudeUsageEvents, type LogFile, type SkillUsageEvent } from './skillUsage'
+import type { LiveSkillEvent } from '../../src/types/skill'
 
 export const LOOKBACK_MINUTES = 10
 export const SNAPSHOT_WINDOW_MINUTES = 10
 export const RESCAN_INTERVAL_MS = 5000
 const MILLISECONDS_PER_MINUTE = 60_000
 
-type EventCallback = (event: SkillUsageEvent) => void
+type EventCallback = (event: LiveSkillEvent) => void
 
 export interface ClaudeLiveMonitor {
-  getRecentSnapshot: () => Promise<SkillUsageEvent[]>
+  getRecentSnapshot: () => Promise<LiveSkillEvent[]>
   start: () => void
   stop: () => void
   tick: () => Promise<void>
@@ -29,6 +30,22 @@ interface TrackedFile {
 
 interface CreateMonitorInput {
   homeDir?: string
+}
+
+function toLiveEventFromUsage(event: SkillUsageEvent): LiveSkillEvent {
+  return {
+    platform: 'claude',
+    skillName: event.skillName,
+    pluginName: event.pluginName,
+    sessionId: event.sessionId,
+    timestamp: event.timestamp,
+    invocationType: 'ai-skill'
+  }
+}
+
+// 统一解析 Claude 会话行：AI 调用 + 斜杠命令。Task 2 扩展斜杠部分。
+export function extractClaudeLiveEvents(obj: unknown, file: LogFile): LiveSkillEvent[] {
+  return extractClaudeUsageEvents(obj, file).map(toLiveEventFromUsage)
 }
 
 export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeLiveMonitor {
@@ -54,14 +71,14 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
     return files
   }
 
-  async function readAllEvents(file: LogFile): Promise<SkillUsageEvent[]> {
-    const events: SkillUsageEvent[] = []
+  async function readAllEvents(file: LogFile): Promise<LiveSkillEvent[]> {
+    const events: LiveSkillEvent[] = []
     const lines = createInterface({ input: createReadStream(file.path), crlfDelay: Infinity })
     try {
       for await (const line of lines) {
         let parsed: unknown
         try { parsed = JSON.parse(line) } catch { continue }
-        events.push(...extractClaudeUsageEvents(parsed, file))
+        events.push(...extractClaudeLiveEvents(parsed, file))
       }
     } catch {
       return []
@@ -69,12 +86,12 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
     return events
   }
 
-  async function getRecentSnapshot(): Promise<SkillUsageEvent[]> {
+  async function getRecentSnapshot(): Promise<LiveSkillEvent[]> {
     const now = Date.now()
     const cutoff = now - LOOKBACK_MINUTES * MILLISECONDS_PER_MINUTE
     const windowCutoff = now - SNAPSHOT_WINDOW_MINUTES * MILLISECONDS_PER_MINUTE
     const files = await listRecentClaudeLogFiles(cutoff)
-    const all: SkillUsageEvent[] = []
+    const all: LiveSkillEvent[] = []
     for (const file of files) {
       all.push(...await readAllEvents(file))
       // snapshot 读到的当前 size 作为 tail 起点，避免重复推送历史
@@ -85,7 +102,7 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
       .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
   }
 
-  function emit(event: SkillUsageEvent) {
+  function emit(event: LiveSkillEvent) {
     for (const cb of callbacks) {
       try { cb(event) } catch { /* 单个回调出错不影响其他 */ }
     }
@@ -141,7 +158,7 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
       if (!trimmed) continue
       let parsed: unknown
       try { parsed = JSON.parse(trimmed) } catch { continue }
-      for (const e of extractClaudeUsageEvents(parsed, file)) emit(e)
+      for (const e of extractClaudeLiveEvents(parsed, file)) emit(e)
     }
   }
 
