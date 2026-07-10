@@ -1,7 +1,7 @@
 import { createReadStream, type Stats } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { extractClaudeUsageEvents, type LogFile, type SkillUsageEvent } from './skillUsage'
 import type { LiveSkillEvent } from '../../src/types/skill'
@@ -43,9 +43,68 @@ function toLiveEventFromUsage(event: SkillUsageEvent): LiveSkillEvent {
   }
 }
 
+// Claude Code 内置斜杠命令白名单；不在此集合的斜杠命令视为 skill
+const BUILTIN_COMMANDS = new Set([
+  'fast', 'clear', 'compact', 'config', 'model', 'help', 'init', 'review',
+  'cost', 'doctor', 'status', 'memory', 'agents', 'mcp', 'permissions',
+  'hooks', 'output-style', 'terminal-setup', 'vim', 'bug', 'migrate-installer',
+  'export', 'resume', 'exit', 'quit', 'login', 'logout', 'add-dir'
+])
+
+const COMMAND_NAME_PATTERN = /<command-name>\s*(\/[^\s<]+)\s*<\/command-name>/g
+
+function splitPluginSkill(raw: string): { skillName: string, pluginName?: string } {
+  const idx = raw.indexOf(':')
+  if (idx <= 0 || idx === raw.length - 1) return { skillName: raw }
+  return { pluginName: raw.slice(0, idx), skillName: raw.slice(idx + 1) }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function getLiveTimestamp(value: unknown, fallbackMtime: number): string {
+  if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) {
+    return new Date(value).toISOString()
+  }
+  return new Date(fallbackMtime).toISOString()
+}
+
+export function extractClaudeSlashEvents(obj: unknown, file: LogFile): LiveSkillEvent[] {
+  if (!isRecord(obj) || obj.type !== 'user' || !isRecord(obj.message)) return []
+  const content = obj.message.content
+  let text: string | null = null
+  if (typeof content === 'string') {
+    text = content
+  } else if (Array.isArray(content)) {
+    // 含 tool_result 的 user 消息不解析（避免把 tool_result 里的 command-name 误判为斜杠命令）
+    if (content.some((b) => isRecord(b) && b.type === 'tool_result')) return []
+    text = content
+      .filter((b): b is { type: string, text: string } => isRecord(b) && b.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text)
+      .join('')
+  }
+  if (!text) return []
+
+  const events: LiveSkillEvent[] = []
+  const sessionId = typeof obj.sessionId === 'string' ? obj.sessionId : basename(file.path, '.jsonl')
+  const timestamp = getLiveTimestamp(obj.timestamp, file.mtimeMs)
+  for (const match of text.matchAll(COMMAND_NAME_PATTERN)) {
+    const rawName = match[1].slice(1) // 去掉前导 /
+    if (!rawName) continue
+    const { skillName, pluginName } = splitPluginSkill(rawName)
+    const invocationType = BUILTIN_COMMANDS.has(rawName) ? 'builtin-slash' : 'skill-slash'
+    events.push({ platform: 'claude', skillName, pluginName, sessionId, timestamp, invocationType })
+  }
+  return events
+}
+
 // 统一解析 Claude 会话行：AI 调用 + 斜杠命令。Task 2 扩展斜杠部分。
 export function extractClaudeLiveEvents(obj: unknown, file: LogFile): LiveSkillEvent[] {
-  return extractClaudeUsageEvents(obj, file).map(toLiveEventFromUsage)
+  return [
+    ...extractClaudeUsageEvents(obj, file).map(toLiveEventFromUsage),
+    ...extractClaudeSlashEvents(obj, file)
+  ]
 }
 
 export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeLiveMonitor {

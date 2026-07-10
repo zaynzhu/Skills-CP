@@ -2,7 +2,8 @@ import { mkdtemp, mkdir, writeFile, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { createClaudeLiveMonitor, acquireLiveMonitor, releaseLiveMonitor, __resetLiveMonitorSingletonForTest } from './skillLiveUsage'
+import { createClaudeLiveMonitor, acquireLiveMonitor, releaseLiveMonitor, __resetLiveMonitorSingletonForTest, extractClaudeLiveEvents } from './skillLiveUsage'
+import type { LogFile } from './skillUsage'
 
 function claudeEvent(skill: string, sessionId: string, timestamp: string) {
   return JSON.stringify({
@@ -175,5 +176,76 @@ describe('claude live monitor singleton refcount', () => {
     expect(spy).toHaveBeenCalled()
     spy.mockRestore()
     __resetLiveMonitorSingletonForTest()
+  })
+})
+
+function makeFile(path: string): LogFile {
+  return { path, platform: 'claude', mtimeMs: Date.now(), size: 0 }
+}
+
+function userTextMessage(text: string, sessionId: string, timestamp: string) {
+  return JSON.stringify({ type: 'user', message: { role: 'user', content: text }, sessionId, timestamp })
+}
+
+function assistantSkillMessage(skill: string, sessionId: string, timestamp: string) {
+  return JSON.stringify({
+    type: 'assistant',
+    message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Skill', input: { skill } }] },
+    sessionId,
+    timestamp
+  })
+}
+
+describe('claude live events 解析（AI 调用 + 斜杠命令）', () => {
+  const file = makeFile('session.jsonl')
+
+  it('AI 调用 Skill 工具为 ai-skill', () => {
+    const obj = JSON.parse(assistantSkillMessage('superpowers:writing-plans', 's-a', new Date().toISOString()))
+    const events = extractClaudeLiveEvents(obj, file)
+    expect(events).toHaveLength(1)
+    expect(events[0].invocationType).toBe('ai-skill')
+    expect(events[0].skillName).toBe('writing-plans')
+    expect(events[0].pluginName).toBe('superpowers')
+  })
+
+  it('skill 类斜杠命令为 skill-slash', () => {
+    const text = '<command-name>/restart-dev-nohup</command-name>\n<command-message>restart-dev-nohup</command-message>'
+    const obj = JSON.parse(userTextMessage(text, 's-a', new Date().toISOString()))
+    const events = extractClaudeLiveEvents(obj, file)
+    expect(events).toHaveLength(1)
+    expect(events[0].invocationType).toBe('skill-slash')
+    expect(events[0].skillName).toBe('restart-dev-nohup')
+  })
+
+  it('内置斜杠命令为 builtin-slash', () => {
+    const text = '<command-name>/fast</command-name>\n<command-message>fast</command-message>'
+    const obj = JSON.parse(userTextMessage(text, 's-a', new Date().toISOString()))
+    const events = extractClaudeLiveEvents(obj, file)
+    expect(events).toHaveLength(1)
+    expect(events[0].invocationType).toBe('builtin-slash')
+    expect(events[0].skillName).toBe('fast')
+  })
+
+  it('tool_result 内含 command-name 不误判', () => {
+    const obj = {
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'call_x', content: '<command-name>/fast</command-name>' }]
+      },
+      sessionId: 's-a',
+      timestamp: new Date().toISOString()
+    }
+    expect(extractClaudeLiveEvents(obj, file)).toEqual([])
+  })
+
+  it('插件 skill 斜杠命令带冒号时拆分 pluginName/skillName', () => {
+    const text = '<command-name>/superpowers:brainstorming</command-name>'
+    const obj = JSON.parse(userTextMessage(text, 's-a', new Date().toISOString()))
+    const events = extractClaudeLiveEvents(obj, file)
+    expect(events).toHaveLength(1)
+    expect(events[0].invocationType).toBe('skill-slash')
+    expect(events[0].pluginName).toBe('superpowers')
+    expect(events[0].skillName).toBe('brainstorming')
   })
 })
