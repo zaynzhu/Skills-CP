@@ -1,4 +1,5 @@
 import type {
+  LiveSkillEvent,
   PluginPlatform,
   Skill,
   SkillBackup,
@@ -210,4 +211,37 @@ export async function loadSkillUsageFromApi(): Promise<SkillUsageApiResponse> {
   }
 
   return await response.json() as SkillUsageApiResponse
+}
+
+export interface LiveUsageHandlers {
+  onSnapshot: (events: LiveSkillEvent[]) => void
+  onEvent: (event: LiveSkillEvent) => void
+  onError: () => void
+}
+
+export function openLiveUsageStream(handlers: LiveUsageHandlers): () => void {
+  const source = new EventSource('/api/usage/live')
+
+  source.addEventListener('snapshot', (event: MessageEvent) => {
+    try {
+      const data = JSON.parse(event.data) as { events: LiveSkillEvent[] }
+      handlers.onSnapshot(data.events)
+    } catch {
+      handlers.onError()
+    }
+  })
+
+  source.addEventListener('skill-event', (event: MessageEvent) => {
+    try {
+      handlers.onEvent(JSON.parse(event.data) as LiveSkillEvent)
+    } catch {
+      handlers.onError()
+    }
+  })
+
+  source.addEventListener('error', () => {
+    handlers.onError()
+  })
+
+  return () => source.close()
 }

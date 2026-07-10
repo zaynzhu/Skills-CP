@@ -54,6 +54,15 @@ export interface SkillUsageSummary {
   periodStart: string
 }
 
+export interface LiveSkillEvent {
+  platform: 'claude'
+  skillName: string
+  pluginName?: string
+  sessionId: string
+  timestamp: string
+  evidence: 'claude-skill-tool'
+}
+
 export interface SkillReferenceTokenCost {
   relativePath: string
   tokenCount: number
