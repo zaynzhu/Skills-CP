@@ -72,6 +72,14 @@ function shortSessionId(sessionId: string): string {
   return sessionId.length > 8 ? sessionId.slice(-8) : sessionId
 }
 
+function invocationLabel(event: LiveSkillEvent): string {
+  switch (event.invocationType) {
+    case 'ai-skill': return 'AI调用'
+    case 'skill-slash': return 'skill命令'
+    case 'builtin-slash': return '内置命令'
+  }
+}
+
 function startLiveStream() {
   if (liveClose) return
   liveState.value = 'connecting'
@@ -1011,6 +1019,7 @@ onBeforeUnmount(() => {
         <li v-for="(event, index) in liveEvents" :key="`${event.sessionId}-${event.timestamp}-${index}`" class="live-item">
           <span class="live-time">{{ formatLiveTime(event.timestamp) }}</span>
           <span class="live-skill">{{ event.skillName }}</span>
+          <span class="live-tag" :class="event.invocationType">{{ invocationLabel(event) }}</span>
           <span v-if="event.pluginName" class="live-plugin">{{ event.pluginName }}</span>
           <span class="live-session">{{ shortSessionId(event.sessionId) }}</span>
         </li>

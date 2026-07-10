@@ -1369,3 +1369,25 @@ button:disabled {
   font-size: 12px;
   color: var(--muted);
 }
+
+.live-tag {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.live-tag.ai-skill {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.live-tag.skill-slash {
+  color: var(--codex);
+  background: var(--codex-soft);
+}
+
+.live-tag.builtin-slash {
+  color: var(--soft);
+  background: var(--line);
+}
