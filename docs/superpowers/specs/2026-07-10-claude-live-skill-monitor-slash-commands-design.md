@@ -136,6 +136,12 @@ label：`ai-skill`→"AI调用"、`skill-slash`→"skill命令"、`builtin-slash
 - **插件 skill 斜杠命令带冒号**（如 `/plugin:skill`）：按冒号拆 pluginName / skillName，与 AI 调用 `parseClaudeSkillName` 一致；白名单判定用完整名（内置命令无冒号，不影响）。
 - **snapshot 窗口**：斜杠命令用 user 消息 timestamp，与 AI 调用一样走 10 分钟窗口过滤。
 
+## 运行时验证（2026-07-10 通过）
+
+- 后端 SSE snapshot 含三类事件，`invocationType` 正确：`/restart-dev-nohup`→skill-slash、`/fast`→builtin-slash、AI 调用 `superpowers:brainstorming`→ai-skill（pluginName 拆分正确）；真实会话的 `/TMPI`、`/clear`、`/superpowers:brainstorming` 也按预期归类。
+- 前端实时视图渲染三类彩色文字标签（`live-tag` + `skill-slash`/`builtin-slash`/`ai-skill` class），文案"skill命令"/"内置命令"/"AI调用"正确。
+- 验证用文本 DOM 求值，未截图（遵守 TMPI）。
+
 ## 跨平台兼容
 
 无新增路径逻辑，沿用现有 `path.join` / `os.homedir()` 约定。
