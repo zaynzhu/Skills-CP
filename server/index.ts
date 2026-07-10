@@ -11,6 +11,7 @@ import { listSkillBackups } from './services/skillBackups'
 import { discoverSkillDirectories, isSkillPathEditable } from './services/skillInventory'
 import { scanSkillDirectories } from './services/skillScanner'
 import { buildSkillUsageStats, scanSkillUsage } from './services/skillUsage'
+import { acquireLiveMonitor, releaseLiveMonitor } from './services/skillLiveUsage'
 import { writeSkillContent } from './services/skillWriter'
 import { PluginSettingsError, setPluginEnabled } from './services/pluginSettings'
 
@@ -291,6 +292,36 @@ app.patch('/api/plugins/enabled', async (request, response) => {
       message: '修改插件状态失败'
     })
   }
+})
+
+app.get('/api/usage/live', async (request, response) => {
+  response.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  })
+  response.write(': connected\n\n')
+
+  const monitor = acquireLiveMonitor()
+  let unsubscribe = () => {}
+
+  try {
+    const snapshot = await monitor.getRecentSnapshot()
+    response.write(`event: snapshot\ndata: ${JSON.stringify({ events: snapshot })}\n\n`)
+  } catch (error) {
+    console.error('实时 skill snapshot 失败', error)
+    response.write(`event: error\ndata: ${JSON.stringify({ message: 'snapshot 失败' })}\n\n`)
+  }
+
+  unsubscribe = monitor.onEvent((event) => {
+    response.write(`event: skill-event\ndata: ${JSON.stringify(event)}\n\n`)
+  })
+
+  request.on('close', () => {
+    unsubscribe()
+    releaseLiveMonitor()
+  })
 })
 
 app.listen(PORT, HOST, () => {

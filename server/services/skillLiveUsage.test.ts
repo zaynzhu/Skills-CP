@@ -105,7 +105,6 @@ describe('claude live monitor tail', () => {
 describe('claude live monitor singleton refcount', () => {
   it('首个 acquire 启动，最后一个 release 停止', async () => {
     __resetLiveMonitorSingletonForTest()
-    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
     // 单例默认用真实 homedir，这里仅验证 acquire/release 不抛错且可重复调用
     const m1 = acquireLiveMonitor()
     const m2 = acquireLiveMonitor()
