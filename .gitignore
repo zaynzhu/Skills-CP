@@ -26,5 +26,11 @@ dist-ssr
 # model-router 图片中转目录（含截图，不应入库）
 .model-router/
 
+# Playwright MCP 页面快照与控制台日志（本地验证产物，不应入库）
+.playwright-mcp/
+
+# SDD（subagent-driven-development）临时账本与 brief/report，不应入库
+.superpowers/
+
 # TMPI 写入 CLAUDE.md 时产生的临时备份
 *.tmpi.bak
