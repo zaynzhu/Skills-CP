@@ -9,11 +9,13 @@ import {
   loadSkillBackupsFromApi,
   loadSkillUsageFromApi,
   loadSkillsFromApi,
+  openLiveUsageStream,
   restoreSkillBackupFromApi,
   saveSkillContentToApi,
   setPluginEnabledFromApi
 } from './services/skillsApi'
 import type {
+  LiveSkillEvent,
   PluginPlatform,
   Skill,
   SkillBackup,
@@ -52,6 +54,63 @@ const editorInstance = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(nu
 let saveNoticeTimer = 0
 let backupRequestId = 0
 let usageRequestId = 0
+
+const activeView = ref<'manage' | 'live'>('manage')
+const liveEvents = ref<LiveSkillEvent[]>([])
+const liveState = ref<'idle' | 'connecting' | 'connected' | 'error'>('idle')
+let liveClose: (() => void) | null = null
+
+const MAX_LIVE_EVENTS = 100
+
+function formatLiveTime(timestamp: string): string {
+  const date = new Date(timestamp)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function shortSessionId(sessionId: string): string {
+  return sessionId.length > 8 ? sessionId.slice(-8) : sessionId
+}
+
+function startLiveStream() {
+  if (liveClose) return
+  liveState.value = 'connecting'
+  liveClose = openLiveUsageStream({
+    onSnapshot: (events) => {
+      liveEvents.value = events.slice(0, MAX_LIVE_EVENTS)
+      liveState.value = 'connected'
+    },
+    onEvent: (event) => {
+      liveEvents.value = [event, ...liveEvents.value].slice(0, MAX_LIVE_EVENTS)
+      liveState.value = 'connected'
+    },
+    onError: () => {
+      liveState.value = 'error'
+    }
+  })
+}
+
+function stopLiveStream() {
+  if (liveClose) {
+    liveClose()
+    liveClose = null
+  }
+  liveState.value = 'idle'
+}
+
+const liveStatusLabel = computed(() => {
+  switch (liveState.value) {
+    case 'connecting': return '连接中'
+    case 'connected': return '已连接'
+    case 'error': return '连接异常，重试中'
+    default: return '未连接'
+  }
+})
+
+watch(activeView, (view) => {
+  if (view === 'live') startLiveStream()
+  else stopLiveStream()
+})
 
 const sortedSkills = computed(() => {
   return [...skills.value].sort((leftSkill, rightSkill) => rightSkill.tokenCount - leftSkill.tokenCount)
@@ -512,6 +571,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.clearTimeout(saveNoticeTimer)
   editorInstance.value?.dispose()
+  stopLiveStream()
 })
 </script>
 
@@ -522,6 +582,23 @@ onBeforeUnmount(() => {
         <p class="eyebrow">Skills-CP</p>
         <h1>Skill 管理面板</h1>
       </section>
+
+      <nav class="view-switch" aria-label="主视图切换">
+        <button
+          type="button"
+          :class="{ active: activeView === 'manage' }"
+          @click="activeView = 'manage'"
+        >
+          管理
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'live' }"
+          @click="activeView = 'live'"
+        >
+          实时
+        </button>
+      </nav>
 
       <form class="trigger-box" @submit.prevent="runTrigger">
         <label class="trigger-label" for="trigger-message">关键词规则模拟</label>
@@ -540,7 +617,7 @@ onBeforeUnmount(() => {
       </form>
     </header>
 
-    <section class="workspace">
+    <section v-if="activeView === 'manage'" class="workspace">
       <aside class="skill-list" aria-label="Skill 列表">
         <div class="panel-heading">
           <div>
@@ -915,6 +992,29 @@ onBeforeUnmount(() => {
         <strong>没有可显示的真实 skill</strong>
         <span>检查后端连接和本地 skill 配置。</span>
       </section>
+    </section>
+
+    <section v-if="activeView === 'live'" class="live-view">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">实时 · 最近 10 分钟活跃会话</p>
+          <h2>实时 Skill 调用</h2>
+        </div>
+        <span class="live-status" :class="liveState">{{ liveStatusLabel }}</span>
+      </div>
+
+      <p v-if="liveEvents.length === 0" class="inventory-empty">
+        {{ liveState === 'connected' ? '暂无活跃 Claude 会话的 Skill 调用' : '正在连接实时流…' }}
+      </p>
+
+      <ul v-else class="live-list">
+        <li v-for="(event, index) in liveEvents" :key="`${event.sessionId}-${event.timestamp}-${index}`" class="live-item">
+          <span class="live-time">{{ formatLiveTime(event.timestamp) }}</span>
+          <span class="live-skill">{{ event.skillName }}</span>
+          <span v-if="event.pluginName" class="live-plugin">{{ event.pluginName }}</span>
+          <span class="live-session">{{ shortSessionId(event.sessionId) }}</span>
+        </li>
+      </ul>
     </section>
   </main>
 </template>
