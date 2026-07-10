@@ -44,3 +44,60 @@ describe('claude live monitor snapshot', () => {
     expect(events).toEqual([])
   })
 })
+
+describe('claude live monitor tail', () => {
+  it('追加新 Skill 事件后 tick 推送回调', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
+    const sessionDir = join(homeDir, '.claude', 'projects', 'demo')
+    await mkdir(sessionDir, { recursive: true })
+    const filePath = join(sessionDir, 'a.jsonl')
+    await writeFile(filePath, claudeEvent('neat-freak', 's-a', new Date().toISOString()))
+
+    const monitor = createClaudeLiveMonitor({ homeDir })
+    await monitor.getRecentSnapshot() // 建立 tail 起点
+
+    const received: string[] = []
+    monitor.onEvent((e) => received.push(e.skillName))
+
+    await writeFile(filePath, claudeEvent('brainstorming', 's-a', new Date().toISOString()), { flag: 'a' })
+    await monitor.tick()
+
+    expect(received).toEqual(['brainstorming'])
+  })
+
+  it('跨 tick 的半行不丢', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
+    const sessionDir = join(homeDir, '.claude', 'projects', 'demo')
+    await mkdir(sessionDir, { recursive: true })
+    const filePath = join(sessionDir, 'a.jsonl')
+    await writeFile(filePath, claudeEvent('neat-freak', 's-a', new Date().toISOString()))
+
+    const monitor = createClaudeLiveMonitor({ homeDir })
+    await monitor.getRecentSnapshot()
+    const received: string[] = []
+    monitor.onEvent((e) => received.push(e.skillName))
+
+    const full = claudeEvent('writing-plans', 's-a', new Date().toISOString())
+    await writeFile(filePath, full.slice(0, 20), { flag: 'a' })
+    await monitor.tick()
+    expect(received).toEqual([])
+    await writeFile(filePath, full.slice(20) + '\n', { flag: 'a' })
+    await monitor.tick()
+    expect(received).toEqual(['writing-plans'])
+  })
+
+  it('新出现的活跃文件 tick 后被纳入', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'skills-cp-live-'))
+    const sessionDir = join(homeDir, '.claude', 'projects', 'demo')
+    await mkdir(sessionDir, { recursive: true })
+
+    const monitor = createClaudeLiveMonitor({ homeDir })
+    await monitor.getRecentSnapshot()
+    const received: string[] = []
+    monitor.onEvent((e) => received.push(e.skillName))
+
+    await writeFile(join(sessionDir, 'b.jsonl'), claudeEvent('grilling', 's-b', new Date().toISOString()))
+    await monitor.tick()
+    expect(received).toEqual(['grilling'])
+  })
+})

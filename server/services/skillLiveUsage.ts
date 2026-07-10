@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs'
+import { createReadStream, type Stats } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -20,6 +20,13 @@ export interface ClaudeLiveMonitor {
   onEvent: (callback: EventCallback) => () => void
 }
 
+interface TrackedFile {
+  path: string
+  offset: number
+  buf: Buffer
+  mtimeMs: number
+}
+
 interface CreateMonitorInput {
   homeDir?: string
 }
@@ -27,6 +34,9 @@ interface CreateMonitorInput {
 export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeLiveMonitor {
   const homeDir = input.homeDir ?? homedir()
   const rootDir = join(homeDir, '.claude', 'projects')
+  const callbacks = new Set<EventCallback>()
+  const tracked = new Map<string, TrackedFile>()
+  let timer: ReturnType<typeof setInterval> | null = null
 
   async function listRecentClaudeLogFiles(cutoffMs: number): Promise<LogFile[]> {
     const all = await listJsonlFiles(rootDir)
@@ -64,21 +74,112 @@ export function createClaudeLiveMonitor(input: CreateMonitorInput = {}): ClaudeL
     const all: SkillUsageEvent[] = []
     for (const file of files) {
       all.push(...await readAllEvents(file))
+      // snapshot 读到的当前 size 作为 tail 起点，避免重复推送历史
+      tracked.set(file.path, { path: file.path, offset: file.size, buf: Buffer.alloc(0), mtimeMs: file.mtimeMs })
     }
     return all
       .filter((e) => Date.parse(e.timestamp) >= windowCutoff)
       .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
   }
 
-  // start/stop/tick/onEvent 在 Task 3 实现
-  function noop() {}
-  return {
-    getRecentSnapshot,
-    start: noop,
-    stop: noop,
-    tick: async () => {},
-    onEvent: () => noop
+  function emit(event: SkillUsageEvent) {
+    for (const cb of callbacks) {
+      try { cb(event) } catch { /* 单个回调出错不影响其他 */ }
+    }
   }
+
+  async function tailFile(trackedFile: TrackedFile): Promise<void> {
+    let s: Stats
+    try { s = await stat(trackedFile.path) } catch { return }
+    if (s.size < trackedFile.offset) {
+      // 文件被截断，重置起点
+      trackedFile.offset = 0
+      trackedFile.buf = Buffer.alloc(0)
+    }
+    if (s.size <= trackedFile.offset) return
+
+    // chunks 在 Promise 外声明，data 回调通过闭包推入
+    const chunks: Buffer[] = []
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const stream = createReadStream(trackedFile.path, { start: trackedFile.offset, end: s.size - 1 })
+        stream.on('data', (c: Buffer) => chunks.push(c))
+        stream.on('end', () => resolve())
+        stream.on('error', reject)
+      })
+    } catch {
+      // 读取失败跳过本次，不更新 offset，下个 tick 重试
+      return
+    }
+
+    const combined = Buffer.concat([trackedFile.buf, Buffer.concat(chunks)])
+    const lastNewline = combined.lastIndexOf(0x0a)
+    let completeBytes: Buffer
+    if (lastNewline === -1) {
+      // 无换行符：尝试把 combined 当作一条完整事件解析，失败则保留为半行等待后续追加
+      try { JSON.parse(combined.toString('utf8')) } catch {
+        // 半行保留在 buf，但 offset 仍推进到 s.size，避免下个 tick 重复读取
+        trackedFile.buf = combined
+        trackedFile.offset = s.size
+        return
+      }
+      completeBytes = combined
+      trackedFile.buf = Buffer.alloc(0)
+    } else {
+      completeBytes = combined.subarray(0, lastNewline + 1)
+      trackedFile.buf = combined.subarray(lastNewline + 1)
+    }
+    trackedFile.offset = s.size
+    trackedFile.mtimeMs = s.mtimeMs
+
+    const file: LogFile = { path: trackedFile.path, platform: 'claude', mtimeMs: s.mtimeMs, size: s.size }
+    for (const line of completeBytes.toString('utf8').split('\n')) {
+      const trimmed = line.replace(/\r$/, '')
+      if (!trimmed) continue
+      let parsed: unknown
+      try { parsed = JSON.parse(trimmed) } catch { continue }
+      for (const e of extractClaudeUsageEvents(parsed, file)) emit(e)
+    }
+  }
+
+  async function tick(): Promise<void> {
+    const now = Date.now()
+    const cutoff = now - LOOKBACK_MINUTES * MILLISECONDS_PER_MINUTE
+    const files = await listRecentClaudeLogFiles(cutoff)
+    const seen = new Set<string>()
+    for (const file of files) {
+      seen.add(file.path)
+      let t = tracked.get(file.path)
+      if (!t) {
+        // 新文件未被 snapshot 读过，从 0 开始读取以推送已有内容
+        t = { path: file.path, offset: 0, buf: Buffer.alloc(0), mtimeMs: file.mtimeMs }
+        tracked.set(file.path, t)
+      } else {
+        t.mtimeMs = file.mtimeMs
+      }
+      await tailFile(t)
+    }
+    for (const [path, t] of tracked) {
+      if (!seen.has(path) || t.mtimeMs < cutoff) tracked.delete(path)
+    }
+  }
+
+  function start(): void {
+    if (timer) return
+    timer = setInterval(() => { void tick() }, RESCAN_INTERVAL_MS)
+  }
+
+  function stop(): void {
+    if (timer) { clearInterval(timer); timer = null }
+    tracked.clear()
+  }
+
+  function onEvent(callback: EventCallback): () => void {
+    callbacks.add(callback)
+    return () => { callbacks.delete(callback) }
+  }
+
+  return { getRecentSnapshot, start, stop, tick, onEvent }
 }
 
 async function listJsonlFiles(rootPath: string): Promise<string[]> {
